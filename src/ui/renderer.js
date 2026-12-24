@@ -1,4 +1,6 @@
 let pkgIp = '', pkgPin = '';
+$('atokSave').onclick = async () => { await window.dl.cfgSet('authtoken', $('atok').value.trim()); $('svc').click(); };
+window.dl.cfgGet('pin').then(p => { if (p) $('pin').value = p; });
 $('genPkg').onclick = async () => {
   const n = await window.dl.net();
   pkgIp = n.ip; pkgPin = $('pin').value.trim();

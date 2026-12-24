@@ -28,6 +28,7 @@ jobs:
         with: { name: agent, path: build/agent }
       - run: npm install --no-audit --no-fund
       - run: |
+          New-Item -ItemType Directory -Force build/bin | Out-Null
           Invoke-WebRequest -Uri "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip" -OutFile ngrok.zip
           Expand-Archive ngrok.zip -DestinationPath build/bin
         shell: pwsh

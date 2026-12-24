@@ -4,9 +4,10 @@ const { EventEmitter } = require('events');
 class Tunnel extends EventEmitter {
   constructor(bin) { super(); this.bin = bin; this.proc = null; }
 
-  start(port, domain) {
-    const args = ['http', String(port), '--log', 'stdout', '--log-format', 'json', '--region', 'ap'];
-    if (domain) args.push('--url', domain);
+  start(port, domain, token) {
+    const args = ['http', String(port), '--log', 'stdout', '--log-format', 'json'];
+    if (token) args.push('--authtoken', token);
+    if (domain) args.push('--url', `https://${domain}`);
     this.proc = spawn(this.bin, args, { windowsHide: true });
     this.proc.stdout.on('data', d => {
       for (const l of String(d).split('\n')) {

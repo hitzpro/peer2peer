@@ -13,6 +13,13 @@ const Tunnel = require('./tunnel');
 const targets = require('./targets');
 let relay = null, tunnel = null, tunnelUrl = '';
 
+const settings = require('./settings');
+const pin = () => {
+  let p = settings.get('pin');
+  if (!p) { p = String(Math.floor(100000 + Math.random() * 900000)); settings.set('pin', p); }
+  return p;
+};
+
 const argv = process.argv.slice(1);
 let win = null, tray = null, host = null, sock = null, mode = null;
 let lastClip = '', lastTarget = null, retry = 0, stealthMode = argv.includes('--silent');
@@ -185,7 +192,7 @@ async function startService() {
   tunnel = new Tunnel(fs.existsSync(bin) ? bin : 'ngrok');
   tunnel.on('url', u => { tunnelUrl = u; toUi('tunnel', u); });
   tunnel.on('down', () => { tunnelUrl = ''; toUi('tunnel', ''); });
-  tunnel.start(47830, settings.get('domain') || '');
+  tunnel.start(47830, settings.get('domain') || '', settings.get('authtoken') || '');
   return tunnelUrl;
 }
 
@@ -209,7 +216,7 @@ function controlTarget(token) {
       s.removeListener('data', onData);
       s.on('data', x => r.push(x));
       if (buf) { r.push(Buffer.from(buf, 'latin1')); buf = ''; }
-      s.write(json({ t: 'hello', magic: MAGIC, hash: pinHash(host ? host.pin : '', SALT) }));
+      s.write(json({ t: 'hello', magic: MAGIC, hash: pinHash(pin(), SALT) }));
     }
   };
 
