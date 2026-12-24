@@ -12,6 +12,7 @@ const Relay = require('./relay');
 const Tunnel = require('./tunnel');
 const targets = require('./targets');
 let relay = null, tunnel = null, tunnelUrl = '';
+const fs = require('fs');
 
 const settings = require('./settings');
 const pin = () => {
@@ -163,14 +164,21 @@ ipcMain.handle('push', async (_e, { paths, install }) => {
   return out;
 });
 
-ipcMain.handle('svc:start', async () => { await startService(); return tunnelUrl; });
+const safe = (fn) => async (...a) => {
+  try { return { ok: true, v: await fn(...a) }; }
+  catch (e) { return { ok: false, msg: e.message }; }
+};
+
+
+ipcMain.handle('svc:start', safe(async () => { await startService(); return tunnelUrl; }));
+ipcMain.handle('svc:stop', safe(async () => { tunnel && tunnel.stop(); relay && relay.stop(); tunnel = null; relay = null; tunnelUrl = ''; return true; }));
 ipcMain.handle('svc:url', () => tunnelUrl);
 ipcMain.handle('t:list', () => targets.list());
-ipcMain.handle('t:add', (_e, name) => targets.add(name));
-ipcMain.handle('t:del', (_e, id) => targets.remove(id));
-ipcMain.on('t:open', (_e, token) => controlTarget(token));
+ipcMain.handle('t:add', safe((_e, n) => targets.add(n)));
+ipcMain.handle('t:del', (_e, id) => { targets.remove(id); return true; });
+ipcMain.on('t:open', (_e, tok) => controlTarget(tok));
 ipcMain.handle('cfg:get', (_e, k) => settings.get(k));
-ipcMain.handle('cfg:set', (_e, k, v) => settings.set(k, v));
+ipcMain.handle('cfg:set', (_e, k, v) => { settings.set(k, v); return true; });
 
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(true));
@@ -182,16 +190,25 @@ app.on('window-all-closed', () => { if (mode !== 'host' && process.platform !== 
 app.on('before-quit', () => { app.__q = true; stopAll(); });
 
 async function startService() {
+  if (relay && tunnelUrl) return tunnelUrl;
   if (relay) return tunnelUrl;
+
+  const bin = [
+    path.join(process.resourcesPath || '', 'bin', 'ngrok.exe'),
+    path.join(__dirname, '..', 'build', 'bin', 'ngrok.exe')
+  ].find(p => p && fs.existsSync(p));
+  if (!bin) throw new Error('ngrok.exe tidak ditemukan di paket');
+
   relay = new Relay(targets.adminKey());
-  relay.on('online', t => toUi('t:online', { id: t.id, name: t.name }));
+  relay.on('online', t => toUi('t:online', { id: t.id, token: t.token, name: t.name }));
   relay.on('offline', tok => toUi('t:offline', tok));
   relay.on('unpaired', () => toUi('t:unpaired'));
   await relay.start(47830);
-  const bin = path.join(process.resourcesPath || '', 'bin', 'ngrok.exe');
-  tunnel = new Tunnel(fs.existsSync(bin) ? bin : 'ngrok');
+
+  tunnel = new Tunnel(bin);
   tunnel.on('url', u => { tunnelUrl = u; toUi('tunnel', u); });
-  tunnel.on('down', () => { tunnelUrl = ''; toUi('tunnel', ''); });
+  tunnel.on('fail', m => toUi('tunnel:fail', m));
+  tunnel.on('down', c => { tunnelUrl = ''; toUi('tunnel', ''); toUi('tunnel:fail', 'ngrok berhenti (kode ' + c + ')'); });
   tunnel.start(47830, settings.get('domain') || '', settings.get('authtoken') || '');
   return tunnelUrl;
 }
@@ -238,3 +255,6 @@ function controlTarget(token) {
   s.on('close', () => { sock = null; toUi('status', { state: 'idle' }); });
   s.on('error', () => {});
 }
+
+process.on('uncaughtException', e => toUi('fatal', e.stack || e.message));
+process.on('unhandledRejection', e => toUi('fatal', String(e && e.stack || e)));

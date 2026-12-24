@@ -23,3 +23,8 @@ button.ghost{background:transparent}
 .info{font:12px/1.6 ui-monospace,monospace;background:#0b0e13;border:1px solid var(--line);padding:10px;border-radius:9px;color:var(--ok);word-break:break-all}
 footer{display:flex;align-items:center;gap:12px;margin-top:auto}
 .hidden{display:none}
+#toasts{position:fixed;right:14px;bottom:14px;display:flex;flex-direction:column;gap:8px;z-index:99;max-width:380px}
+.toast{background:#1b1114;border:1px solid #5c2630;color:#ffb3b3;padding:10px 12px;border-radius:9px;font-size:12px;line-height:1.5;word-break:break-word}
+.toast.ok{background:#0f1a13;border-color:#245c34;color:#a8e8bd}
+.toast.info{background:#111823;border-color:#2b3d55;color:#a8c8ee}
+#diag{background:#0b0e13;border:1px solid #232a36;border-radius:9px;padding:10px;font:11px/1.5 ui-monospace,monospace;color:#ff9a9a;max-height:200px;overflow:auto;white-space:pre-wrap}
