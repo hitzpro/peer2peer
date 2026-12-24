@@ -1,0 +1,17 @@
+{
+  "name": "duarlink",
+  "productName": "DuarLink",
+  "version": "1.1.0",
+  "description": "Remote control dua arah",
+  "main": "src/main.js",
+  "author": "you",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "agent": "electron . --agent",
+    "build:agent": "electron-builder --config electron-builder.agent.yml --win portable --x64",
+    "build:admin": "electron-builder --config electron-builder.admin.yml --win nsis --x64"
+  },
+  "dependencies": { "qrcode": "^1.5.4" },
+  "devDependencies": { "electron": "^31.3.1", "electron-builder": "^24.13.3" }
+}

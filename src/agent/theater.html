@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none;
+    font:400 15px/1.4 "Segoe UI",system-ui;color:#e8e8e8;user-select:none}
+  #w{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;
+    opacity:0;transition:opacity .5s}
+  #w.on{opacity:1}
+  #ring{width:52px;height:52px;position:relative;animation:spin 1.4s linear infinite}
+  #ring i{position:absolute;width:6px;height:6px;border-radius:50%;background:#e8e8e8;
+    left:23px;top:23px;transform-origin:3px 3px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #txt{font-size:17px;letter-spacing:.01em}
+  #sub{font-size:12px;color:#8a8a8a;margin-top:-14px}
+</style></head><body>
+<div id="w">
+  <div id="ring"></div>
+  <div id="txt">Memulai ulang</div>
+  <div id="sub">Jangan matikan PC Anda.</div>
+</div>
+<script>
+const ring = document.getElementById('ring');
+for (let i = 0; i < 8; i++) {
+  const d = document.createElement('i');
+  d.style.transform = `rotate(${i * 45}deg) translateY(-23px)`;
+  d.style.opacity = 0.12 + i * 0.1;
+  ring.append(d);
+}
+const w = document.getElementById('w');
+const txt = document.getElementById('txt');
+const sub = document.getElementById('sub');
+window.th.on(p => {
+  if (p === 'restart') { txt.textContent = 'Memulai ulang'; sub.textContent = 'Jangan matikan PC Anda.'; w.classList.add('on'); }
+  if (p === 'welcome') { txt.textContent = 'Selamat datang'; sub.textContent = ''; w.classList.add('on'); }
+  if (p === 'hold') { w.classList.remove('on'); }
+});
+</script></body></html>

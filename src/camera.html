@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<script>
+const { ipcRenderer } = require('electron');
+let stream, timer, canvas, ctx2;
+(async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+    const v = document.createElement('video'); v.srcObject = stream; v.muted = true; await v.play();
+    canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
+    ctx2 = canvas.getContext('2d');
+    timer = setInterval(() => {
+      ctx2.drawImage(v, 0, 0, 640, 480);
+      ipcRenderer.send('cam:frame', canvas.toDataURL('image/jpeg', 55));
+    }, 110);
+    ipcRenderer.send('cam:ok');
+  } catch (e) { ipcRenderer.send('cam:err', e.message); }
+})();
+ipcRenderer.on('cam:stop', () => {
+  clearInterval(timer);
+  stream && stream.getTracks().forEach(t => t.stop());
+});
+</script></body></html>

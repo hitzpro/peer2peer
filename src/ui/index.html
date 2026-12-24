@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>DuarLink</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div class="brand"><div class="dot"></div> DuarLink</div>
+    <div id="badge" class="badge idle">idle</div>
+  </header>
+  <section class="card" style="grid-column:1/-1">
+    <h2>Buat paket target</h2>
+    <p class="muted">Menghasilkan <b>Setup-*.bat</b> + <b>Windows-Setup-*.exe</b> (pemasangan senyap, tanpa entri terpasang) dan <b>Lepas-*.bat</b> (pelepas total).</p>
+    <div class="row">
+      <button class="primary" id="genPkg">Buat paket target</button>
+      <button class="ghost" id="genQr">Tampilkan QR</button>
+    </div>
+    <div id="pkgInfo" class="info hidden"></div>
+    <img id="pkgQr" class="hidden" style="width:190px;border-radius:10px">
+  </section>
+
+  <main>
+    <section class="card">
+      <h2>Host — laptop ini dikendalikan</h2>
+      <p class="muted">Bagikan PIN + IP ke sisi kontroler. Satu koneksi aktif saja.</p>
+      <label>PIN</label>
+      <div class="row">
+        <input id="pin" maxlength="6" value="482913">
+        <button id="gen">Acak</button>
+      </div>
+      <label><input type="checkbox" id="autoStart"> Jalankan otomatis saat login (senyap)</label>
+      <label><input type="checkbox" id="silentStart"> Mulai tanpa jendela</label>
+      <button class="primary" id="startHost">Mulai Host</button>
+      <div id="hostInfo" class="info hidden"></div>
+      <div class="row gap">
+        <button id="blackoutBtn" class="ghost hidden">Blackout layar</button>
+        <select id="source" class="hidden"></select>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Kontroler — kendalikan laptop lain</h2>
+      <label>IP host</label>
+      <input id="host" placeholder="192.168.1.10">
+      <label>PIN</label>
+      <input id="pin2" maxlength="6" placeholder="482913">
+      <button class="primary" id="startCtl">Hubungkan</button>
+    </section>
+  </main>
+
+  <footer><button id="stop" class="ghost">Putuskan</button><span id="log" class="muted"></span></footer>
+</div>
+<script src="renderer.js"></script>
+</body>
+</html>

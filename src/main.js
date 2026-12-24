@@ -1,0 +1,154 @@
+const { app, BrowserWindow, ipcMain, screen, clipboard, session, desktopCapturer, Tray, Menu, nativeImage, dialog } = require('electron');
+const path = require('path');
+const net = require('net');
+const { Host, PORT, SALT } = require('./host');
+const { MAGIC, json, Reader, pinHash } = require('./net');
+const screenMod = require('./screen');
+const files = require('./files');
+const client = require('./client');
+const stealth = require('./stealth');
+const discovery = require('./discovery');
+
+const argv = process.argv.slice(1);
+let win = null, tray = null, host = null, sock = null, mode = null;
+let lastClip = '', lastTarget = null, retry = 0, stealthMode = argv.includes('--silent');
+
+app.setAppUserModelId('com.yourname.duarlink');
+
+const lanIp = () => { const os = require('os'); for (const l of Object.values(os.networkInterfaces())) for (const i of l || []) if (i.family === 'IPv4' && !i.internal) return i.address; return '127.0.0.1'; };
+const toUi = (c, p) => win && !win.isDestroyed() && win.webContents.send(c, p);
+
+function createWindow(show) {
+  if (win) { show && win.show(); return; }
+  win = new BrowserWindow({
+    width: 1180, height: 760, minWidth: 940, minHeight: 600, backgroundColor: '#0b0d11', show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  win.once('ready-to-show', () => show && win.show());
+  win.on('close', e => { if (mode === 'host' && !app.__q) { e.preventDefault(); win.hide(); } });
+}
+
+/* ---------- mode: laptop ini jadi target ---------- */
+async function startHost() {
+  stopAll();
+  mode = 'host';
+  host = new Host();
+  host.on('connected', a => toUi('status', { state: 'connected', peer: a }));
+  host.on('closed', () => toUi('status', { state: 'idle' }));
+  host.on('clip', v => { lastClip = v; clipboard.writeText(v); toUi('clip', v); });
+  host.on('log', e => toUi('log', e));
+  host.on('sys', m => toUi('sys', m));
+  host.on('install:log', v => toUi('install:log', v));
+  host.on('install:done', m => toUi('install:done', m));
+  host.on('file:done', m => toUi('file:done', m));
+  host.on('grab', async () => {
+    const s = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 720 } });
+    if (s[0]) host.pushFrame(s[0].thumbnail.toDataURL('image/jpeg', 60));
+  });
+  host.on('quit', () => { app.__q = true; app.quit(); });
+  host.on('stealth', v => { stealthMode = v; win && win.setSkipTaskbar(v); if (v) { tray && tray.destroy(); tray = null; } else makeTray(); });
+
+  await host.start();
+  discovery.start(() => ({ ip: lanIp(), port: PORT, pin: host.pin }));
+  if (!stealthMode) makeTray();
+  toUi('host:ready', { ip: lanIp(), port: PORT, pin: host.pin });
+}
+
+/* ---------- mode: kendalikan laptop lain ---------- */
+function startControl(h, p) {
+  stopAll(); mode = 'control'; lastTarget = { h, p }; retry = 0;
+  if (!win) createWindow(true);
+  dial(h, p);
+}
+
+function dial(h, p) {
+  sock = net.connect(PORT, h);
+  const r = new Reader();
+  r.on('ok', m => {
+    retry = 0;
+    toUi('status', { state: 'connected', peer: h, name: m.name });
+    if (win.webContents.getURL().indexOf('viewer.html') < 0) win.loadFile(path.join(__dirname, 'ui', 'viewer.html'));
+  });
+  r.on('denied', () => { toUi('status', { state: 'error', msg: 'PIN salah' }); sock.destroy(); });
+  r.on('bin', m => { if (m.type === 1) toUi('frame', m.body.toString('utf8')); });
+  r.on('cam', m => toUi('cam', m.d));
+  r.on('cam:ok', () => toUi('cam:ok'));
+  r.on('cam:err', m => toUi('cam:err', m.v));
+  r.on('clip', m => { lastClip = m.v; clipboard.writeText(m.v); toUi('clip', m.v); });
+  r.on('log', m => toUi('log', m.e));
+  r.on('sys', m => toUi('sys', m));
+  r.on('install:log', m => toUi('install:log', m.v));
+  r.on('install:done', m => toUi('install:done', m));
+  r.on('file:done', m => toUi('file:done', m));
+  sock.on('connect', () => sock.write(json({ t: 'hello', magic: MAGIC, hash: pinHash(p, SALT) })));
+  sock.on('data', c => r.push(c));
+  sock.on('error', e => toUi('status', { state: 'error', msg: e.code || 'gagal' }));
+  sock.on('close', () => {
+    sock = null; toUi('status', { state: 'reconnect' });
+    if (mode === 'control' && retry < 40) { retry++; setTimeout(() => dial(h, p), 2500); }
+  });
+}
+
+function stopAll() {
+  if (sock) { sock.destroy(); sock = null; }
+  if (host) { host.stop(); host = null; }
+  discovery.stop();
+  if (tray) { tray.destroy(); tray = null; }
+}
+
+function makeTray() {
+  if (tray) return;
+  let img; try { img = nativeImage.createFromPath(path.join(__dirname, '..', 'build', 'icon.png')).resize({ width: 16 }); } catch { img = nativeImage.createEmpty(); }
+  tray = new Tray(img);
+  tray.setToolTip('DuarLink — host aktif');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Panel', click: () => createWindow(true) },
+    { label: 'Sembunyikan ikon', click: () => { stealthMode = true; win && win.setSkipTaskbar(true); tray.destroy(); tray = null; } },
+    { type: 'separator' }, { label: 'Keluar', click: () => { app.__q = true; app.quit(); } }
+  ]));
+}
+
+/* ---------- IPC ---------- */
+ipcMain.handle('sources', () => screenMod.listSources());
+ipcMain.handle('net', () => ({ ip: lanIp(), port: PORT }));
+ipcMain.handle('pick', async () => (await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] })).filePaths || []);
+ipcMain.handle('dir', async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory'] })).filePaths?.[0] || null);
+ipcMain.handle('grab-frame', async (_e, id) => {
+  const s = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 720 } });
+  const src = s.find(x => x.id === id) || s[0];
+  return src ? src.thumbnail.toDataURL('image/jpeg', 60) : null;
+});
+ipcMain.handle('autostart', () => stealth.isAutostart());
+ipcMain.handle('client:has', () => require('fs').existsSync(client.bundled()));
+ipcMain.handle('client:gen', async (_e, d) => client.generate(d.dir, d.ip, d.port, d.pin, d.label));
+ipcMain.handle('client:qr', async (_e, ip, port, pin) => client.qr(client.payload(ip, port, pin)));
+
+ipcMain.on('host:start', (_e, p) => startHost(p));
+ipcMain.on('control:start', (_e, d) => startControl(d.host, d.pin));
+ipcMain.on('stop', () => { stopAll(); mode = null; toUi('status', { state: 'idle' }); });
+ipcMain.on('frame', (_e, d) => sock && sock.writable && sock.write(require('./net').video(d)));
+ipcMain.on('input', (_e, m) => sock && sock.writable && sock.write(json({ t: 'input', ...m })));
+ipcMain.on('clip', (_e, v) => { if (v && v !== lastClip) { lastClip = v; sock && sock.writable && sock.write(json({ t: 'clip', v })); } });
+ipcMain.on('sys', (_e, m) => sock && sock.writable && sock.write(json({ t: 'sys', ...m })));
+ipcMain.handle('push', async (_e, { paths, install }) => {
+  if (!sock) return [];
+  const out = [];
+  for (const p of paths) {
+    try {
+      const r = await files.send(sock, p, (prog, name) => toUi('file:progress', { name, prog }));
+      sock.write(json({ t: 'file:end', id: r.id, install: !!install }));
+      out.push(r.name);
+    } catch (e) { toUi('file:error', { name: path.basename(p), msg: e.message }); }
+  }
+  return out;
+});
+
+app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(true));
+  if (argv.includes('--host')) { stealthMode = true; startHost(); }
+  else createWindow(true);
+  app.on('activate', () => createWindow(true));
+});
+app.on('window-all-closed', () => { if (mode !== 'host' && process.platform !== 'darwin') app.quit(); });
+app.on('before-quit', () => { app.__q = true; stopAll(); });

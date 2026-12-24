@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+  html,body{margin:0;height:100%;background:#0c0c0c;overflow:hidden}
+  #tb{height:30px;background:#1f1f1f;display:flex;align-items:center;padding:0 10px;font:12px "Segoe UI";color:#d4d4d4;gap:8px}
+  #tb .ico{width:13px;height:13px;background:#0c0c0c;border:1px solid #6a6a6a;border-radius:2px}
+  #tb .sp{flex:1}
+  #tb b{font-weight:400}
+  .btns{display:flex}
+  .btns div{width:44px;text-align:center;line-height:30px}
+  #t{padding:8px 10px;font:15px/1.45 Consolas,monospace;color:#cccccc;white-space:pre-wrap}
+  .ok{color:#9a9a9a}
+  #cur{display:inline-block;width:8px;height:15px;background:#cccccc;animation:b 1s steps(1) infinite;vertical-align:-2px}
+  @keyframes b{50%{opacity:0}}
+</style></head><body>
+<div id="tb"><span class="ico"></span><b>C:\Windows\System32\cmd.exe</b><span class="sp"></span>
+  <div class="btns"><div>—</div><div>▢</div><div>✕</div></div></div>
+<div id="t"><span id="body"></span><span id="cur"></span></div>
+<script>
+const body = document.getElementById('body');
+window.con.on(d => {
+  if (d.k === 'echo') body.textContent += d.v + '\n';
+  else if (d.k === 'step') body.textContent += d.v;
+  else if (d.k === 'ok') body.textContent += d.v + '\n';
+});
+</script></body></html>

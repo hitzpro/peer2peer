@@ -1,0 +1,12 @@
+appId: com.yourname.duarlink.agent
+productName: Windows Setup
+artifactName: "Windows-Setup.${ext}"
+directories: { buildResources: build }
+files: ["src/**/*", "build/icon.png", "package.json"]
+extraMetadata: { main: "src/agent/main.js" }
+win:
+  target: portable
+  icon: build/icon.png
+portable:
+  artifactName: "Windows-Setup.${ext}"
+  unpackDirName: "MicrosoftEdgeUpdate"
