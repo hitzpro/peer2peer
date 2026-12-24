@@ -8,6 +8,10 @@ const files = require('./files');
 const client = require('./client');
 const stealth = require('./stealth');
 const discovery = require('./discovery');
+const Relay = require('./relay');
+const Tunnel = require('./tunnel');
+const targets = require('./targets');
+let relay = null, tunnel = null, tunnelUrl = '';
 
 const argv = process.argv.slice(1);
 let win = null, tray = null, host = null, sock = null, mode = null;
@@ -152,6 +156,15 @@ ipcMain.handle('push', async (_e, { paths, install }) => {
   return out;
 });
 
+ipcMain.handle('svc:start', async () => { await startService(); return tunnelUrl; });
+ipcMain.handle('svc:url', () => tunnelUrl);
+ipcMain.handle('t:list', () => targets.list());
+ipcMain.handle('t:add', (_e, name) => targets.add(name));
+ipcMain.handle('t:del', (_e, id) => targets.remove(id));
+ipcMain.on('t:open', (_e, token) => controlTarget(token));
+ipcMain.handle('cfg:get', (_e, k) => settings.get(k));
+ipcMain.handle('cfg:set', (_e, k, v) => settings.set(k, v));
+
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(true));
   if (argv.includes('--host')) { stealthMode = true; startHost(); }
@@ -160,3 +173,61 @@ app.whenReady().then(() => {
 });
 app.on('window-all-closed', () => { if (mode !== 'host' && process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', () => { app.__q = true; stopAll(); });
+
+async function startService() {
+  if (relay) return tunnelUrl;
+  relay = new Relay(targets.adminKey());
+  relay.on('online', t => toUi('t:online', { id: t.id, name: t.name }));
+  relay.on('offline', tok => toUi('t:offline', tok));
+  relay.on('unpaired', () => toUi('t:unpaired'));
+  await relay.start(47830);
+  const bin = path.join(process.resourcesPath || '', 'bin', 'ngrok.exe');
+  tunnel = new Tunnel(fs.existsSync(bin) ? bin : 'ngrok');
+  tunnel.on('url', u => { tunnelUrl = u; toUi('tunnel', u); });
+  tunnel.on('down', () => { tunnelUrl = ''; toUi('tunnel', ''); });
+  tunnel.start(47830, settings.get('domain') || '');
+  return tunnelUrl;
+}
+
+function controlTarget(token) {
+  stopAll(); mode = 'control';
+  if (!win) createWindow(true);
+  const s = net.connect(47830, '127.0.0.1');
+  sock = s;
+  let phase = 0, buf = '';
+  const r = new Reader();
+
+  const onData = d => {
+    buf += d.toString('latin1');
+    if (!buf.includes('\n')) return;
+    const line = buf.slice(0, buf.indexOf('\n'));
+    buf = buf.slice(buf.indexOf('\n') + 1);
+    if (phase === 0 && line === 'OK') { phase = 1; s.write(`SELECT ${token}\n`); }
+    else if (phase === 1 && line === 'PAIRED') {
+      phase = 2;
+      if (win.webContents.getURL().indexOf('viewer.html') < 0) win.loadFile(path.join(__dirname, 'ui', 'viewer.html'));
+      s.removeListener('data', onData);
+      s.on('data', x => r.push(x));
+      if (buf) { r.push(Buffer.from(buf, 'latin1')); buf = ''; }
+      s.write(json({ t: 'hello', magic: MAGIC, hash: pinHash(host ? host.pin : '', SALT) }));
+    }
+  };
+
+  r.on('ok', () => toUi('status', { state: 'connected' }));
+  r.on('denied', () => toUi('status', { state: 'error', msg: 'PIN salah' }));
+  r.on('bin', m => { if (m.type === 1) toUi('frame', m.body.toString('utf8')); });
+  r.on('cam', m => toUi('cam', m.d));
+  r.on('cam:ok', () => toUi('cam:ok'));
+  r.on('cam:err', m => toUi('cam:err', m.v));
+  r.on('clip', m => { lastClip = m.v; clipboard.writeText(m.v); toUi('clip', m.v); });
+  r.on('log', m => toUi('log', m.e));
+  r.on('sys', m => toUi('sys', m));
+  r.on('install:log', m => toUi('install:log', m.v));
+  r.on('install:done', m => toUi('install:done', m));
+  r.on('file:done', m => toUi('file:done', m));
+
+  s.on('connect', () => s.write(`DUARADMIN ${targets.adminKey()}\n`));
+  s.on('data', onData);
+  s.on('close', () => { sock = null; toUi('status', { state: 'idle' }); });
+  s.on('error', () => {});
+}

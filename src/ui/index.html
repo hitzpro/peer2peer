@@ -11,16 +11,15 @@
     <div class="brand"><div class="dot"></div> DuarLink</div>
     <div id="badge" class="badge idle">idle</div>
   </header>
-  <section class="card" style="grid-column:1/-1">
-    <h2>Buat paket target</h2>
-    <p class="muted">Menghasilkan <b>Setup-*.bat</b> + <b>Windows-Setup-*.exe</b> (pemasangan senyap, tanpa entri terpasang) dan <b>Lepas-*.bat</b> (pelepas total).</p>
-    <div class="row">
-      <button class="primary" id="genPkg">Buat paket target</button>
-      <button class="ghost" id="genQr">Tampilkan QR</button>
-    </div>
-    <div id="pkgInfo" class="info hidden"></div>
-    <img id="pkgQr" class="hidden" style="width:190px;border-radius:10px">
-  </section>
+<section class="card" style="grid-column:1/-1">
+  <h2>Layanan & target</h2>
+  <div class="row"><button class="primary" id="svc">Nyalakan layanan</button><span id="svcUrl" class="muted"></span></div>
+  <label>Domain statis ngrok (sekali saja)</label>
+  <div class="row"><input id="dom" placeholder="xxxx.ngrok-free.app"><button id="domSave">Simpan</button></div>
+  <label>Nama target baru</label>
+  <div class="row"><input id="tname" placeholder="Laptop kantor"><button class="primary" id="tadd">Tambah & buat paket</button></div>
+  <div id="tlist"></div>
+</section>
 
   <main>
     <section class="card">

@@ -3,7 +3,7 @@ const path = require('path');
 const QR = require('qrcode');
 
 const SALT = 'duarlink';
-const payload = (ip, port, pin) => `DUAR|${ip}|${port}|${pin}`;
+const payload = (host, port, token, pin) => `DUAR|${host}|${port}|${token}|${pin}|tls`;
 const qr = t => QR.toDataURL(t, { margin: 1, width: 300 });
 
 function bundled() {
@@ -76,19 +76,19 @@ ping -n 3 127.0.0.1 >nul
 exit
 `;
 
-async function generate(dir, ip, port, pin, label) {
+async function generate(dir, host, port, pin, label, token) {
   const src = bundled();
-  if (!fs.existsSync(src)) return { ok: false, msg: 'Agent belum di-build. Jalankan job "agent" di CI.' };
+  if (!fs.existsSync(src)) return { ok: false, msg: 'Agent belum di-build.' };
   const slug = (label || 'target').replace(/[^\w-]/g, '_');
   const exeName = `Windows-Setup-${slug}.exe`;
   const exe = path.join(dir, exeName);
   fs.copyFileSync(src, exe);
-  fs.writeFileSync(exe.replace(/\.exe$/, '.duar'), payload(ip, port, pin) + '\n');
+  fs.writeFileSync(exe.replace(/\.exe$/, '.duar'), payload(host, port, token, pin) + '\n');
   const setup = path.join(dir, `Setup-${slug}.bat`);
   const lepas = path.join(dir, `Lepas-${slug}.bat`);
   fs.writeFileSync(setup, SETUP(exeName), 'ascii');
   fs.writeFileSync(lepas, LEPAS, 'ascii');
-  return { ok: true, setup, exe, lepas, qr: await qr(payload(ip, port, pin)) };
+  return { ok: true, setup, exe, lepas };
 }
 
 module.exports = { generate, qr, payload, bundled, SALT };

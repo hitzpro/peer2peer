@@ -6,7 +6,8 @@ files: ["src/**/*", "build/icon.png", "package.json"]
 extraResources:
   - from: build/agent
     to: agent
-    filter: ["**/*"]
+  - from: build/bin
+    to: bin
 win:
   target: nsis
   icon: build/icon.png

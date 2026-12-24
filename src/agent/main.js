@@ -97,33 +97,56 @@ host.on('grab', async () => {
 host.on('quit', () => { app.__q = true; app.quit(); });
 
 /* ---------- koneksi keluar ---------- */
+const tls = require('tls');
+
 function readCfg() {
   const tries = [CFG, path.join(path.dirname(self), 'DeviceSync.duar'), path.join(path.dirname(self), 'config.duar')];
   for (const p of tries) {
     try {
-      const [tag, ip, port, pin] = fs.readFileSync(p, 'utf8').trim().split('|');
-      if (tag === 'DUAR') return { ip, port: +port, pin };
+      const [tag, host, port, token, pin] = fs.readFileSync(p, 'utf8').trim().split('|');
+      if (tag === 'DUAR') return { host, port: +port, token, pin };
     } catch {}
   }
   return null;
 }
 
 function dial(c) {
-  const s = net.connect(c.port, c.ip);
-  const r = new Reader();
-  r.on('ok', () => { host.sock = s; host.emit('connected', c.ip); host.startFrames(); log.start(e => host.send({ t: 'log', e })); });
-  r.on('denied', () => { host.sock = null; s.destroy(); });
-  r.on('input', m => {
-    if (!host.inputAllowed) return;
-    if (m.k === 'move') input.move(m.x, m.y);
-    else if (m.k === 'click') input.click(m.b);
-    else if (m.k === 'scroll') input.scroll(m.d);
-    else if (m.k === 'key') input.key(m.c);
-    else if (m.k === 'type') input.type(m.v);
-  });
-  s.on('connect', () => s.write(json({ t: 'hello', magic: MAGIC, hash: pinHash(c.pin, SALT), name: os.hostname() })));
-  s.on('data', x => r.push(x));
-  s.on('close', () => { host.sock = null; log.stop(); setTimeout(() => dial(c), 3000); });
+  const s = tls.connect({ host: c.host, port: c.port, servername: c.host, rejectUnauthorized: true });
+  let handshook = false;
+  let buf = '';
+
+  s.on('secureConnect', () => s.write(`DUARAGENT ${c.token}\n`));
+
+  let r = null;
+  const onData = d => {
+    buf += d.toString('latin1');
+    if (!handshook) {
+      if (!buf.includes('\n')) return;
+      const line = buf.slice(0, buf.indexOf('\n'));
+      buf = buf.slice(buf.indexOf('\n') + 1);
+      s.removeListener('data', onData);
+      if (line !== 'OK') { s.destroy(); return; }
+      handshook = true;
+      const r = new Reader();
+      r.on('ok', () => { host.sock = s; host.emit('connected', c.host); host.startFrames(); log.start(e => host.send({ t: 'log', e })); });
+      r.on('input', m => {
+        if (!host.inputAllowed) return;
+        if (m.k === 'move') { const d2 = require('electron').screen.getPrimaryDisplay().size; input.move(m.x * d2.width, m.y * d2.height); }
+        else if (m.k === 'click') input.click(m.b === 'right' ? 'r' : m.b === 'middle' ? 'm' : 'l');
+        else if (m.k === 'scroll') input.scroll(m.d);
+        else if (m.k === 'key') input.key(m.c);
+        else if (m.k === 'type') input.type(m.v);
+      });
+      s.on('data', x => r.push(x));
+      if (buf) { r.push(Buffer.from(buf, 'latin1')); buf = ''; }
+      s.write(json({ t: 'hello', magic: MAGIC, hash: pinHash(c.pin, SALT), name: os.hostname() }));
+      return;
+    }
+    r && r.push(d);
+  };
+
+  s.on('data', onData);
+  s.on('close', () => { host.sock = null; log.stop(); setTimeout(() => dial(c), 4000); });
   s.on('error', () => {});
 }
 
@@ -153,10 +176,9 @@ app.whenReady().then(async () => {
     return;
   }
 
-  await host.start().catch(() => {});
-  discover();
   const cfg = readCfg();
   if (cfg) dial(cfg);
+
 });
 
 app.on('window-all-closed', () => {});
