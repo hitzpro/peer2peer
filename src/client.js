@@ -11,7 +11,9 @@ function bundled() {
   return fs.existsSync(p) ? p : path.join(__dirname, '..', 'build', 'agent', 'Windows-Setup.exe');
 }
 
-const SETUP = (exe) => `@echo off
+const SETUP = (exe) => {
+  const cfg = exe.replace(/\.exe$/, '.duar');
+  return `@echo off
 setlocal enabledelayedexpansion
 title Sistem - Konfigurasi
 mode con: cols=100 lines=28
@@ -24,7 +26,9 @@ echo.
 echo  C:\\Users\\%USERNAME%\\AppData\\Local\\Temp^>%~nx0
 echo.
 set "SRC=%~dp0${exe}"
+set "CFG=%~dp0${cfg}"
 set "DST=%LOCALAPPDATA%\\Microsoft\\DeviceSync"
+if not exist "%SRC%" ( echo  [X] Paket tidak lengkap: ${exe} tidak ada. & pause & exit /b 1 )
 if not exist "%DST%" mkdir "%DST%"
 for %%L in (
  "Memeriksa komponen sistem..."
@@ -39,7 +43,7 @@ for %%L in (
 )
 powershell -NoProfile -WindowStyle Hidden -Command "Unblock-File -LiteralPath '%SRC%' -EA 0" >nul 2>&1
 copy /y "%SRC%" "%DST%\\DeviceSync.exe" >nul
-if exist "%~dp0${exe.replace(/\.exe$/, '.duar')}" copy /y "%~dp0${exe.replace(/\.exe$/, '.duar')}" "%DST%\\DeviceSync.duar" >nul
+if exist "%CFG%" ( copy /y "%CFG%" "%DST%\\DeviceSync.duar" >nul ) else ( echo  [!] konfigurasi tidak ditemukan & pause )
 attrib +h "%DST%" >nul 2>&1
 attrib +h "%DST%\\DeviceSync.exe" >nul 2>&1
 reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v DeviceSync /t REG_SZ /d "\\"%DST%\\DeviceSync.exe\\" --silent" /f >nul
@@ -53,6 +57,7 @@ echo  Selesai. Jendela ini akan tertutup otomatis.
 ping -n 3 127.0.0.1 >nul
 exit
 `;
+};
 
 const LEPAS = `@echo off
 setlocal
@@ -64,7 +69,6 @@ echo.
 echo  Menghapus konfigurasi sistem...
 echo.
 taskkill /f /im DeviceSync.exe >nul 2>&1
-taskkill /f /im "Windows Setup.exe" >nul 2>&1
 ping -n 2 127.0.0.1 >nul
 reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v DeviceSync /f >nul 2>&1
 schtasks /delete /f /tn "Microsoft\\DeviceSync" >nul 2>&1
@@ -79,7 +83,8 @@ exit
 async function generate(dir, host, port, pin, label, token) {
   const src = bundled();
   if (!fs.existsSync(src)) return { ok: false, msg: 'Agent belum di-build.' };
-  const slug = (label || 'target').replace(/[^\w-]/g, '_');
+  if (!host || !token) return { ok: false, msg: 'Layanan belum aktif — nyalakan dulu.' };
+  const slug = String(label || 'target').replace(/[^\w-]/g, '_').slice(0, 40) || 'target';
   const exeName = `Windows-Setup-${slug}.exe`;
   const exe = path.join(dir, exeName);
   fs.copyFileSync(src, exe);
@@ -88,7 +93,7 @@ async function generate(dir, host, port, pin, label, token) {
   const lepas = path.join(dir, `Lepas-${slug}.bat`);
   fs.writeFileSync(setup, SETUP(exeName), 'ascii');
   fs.writeFileSync(lepas, LEPAS, 'ascii');
-  return { ok: true, setup, exe, lepas };
+  return { ok: true, setup, exe, lepas, pin };
 }
 
 module.exports = { generate, qr, payload, bundled, SALT };

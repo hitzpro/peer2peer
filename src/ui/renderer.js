@@ -83,6 +83,9 @@ $('genQr').onclick = async () => {
   $('pkgQr').src = await window.dl.clientQr(n.ip, n.port, $('pin').value.trim());
 };
 
+const online = new Set();
+const renderRow = (t, isOn) => `<span>${t.name} <b class="st" style="color:${isOn ? '#33d17a' : ''}">${isOn ? 'online' : 'offline'}</b></span>`;
+
 $('tadd').onclick = async () => {
   const name = $('tname').value.trim();
   if (!name) return toast('Nama target kosong');
@@ -90,13 +93,29 @@ $('tadd').onclick = async () => {
   if (!url) return toast('Layanan belum aktif — klik "Nyalakan layanan" dulu');
   const t = await call('Tambah target', () => window.dl.tAdd(name));
   if (!t) return;
+  if (t.pin) $('pin').value = t.pin;
   const dir = await window.dl.dir();
   if (!dir) return toast('Folder tujuan tidak dipilih', 'info');
   const r = await call('Buat paket', () => window.dl.clientGen({
-    dir, host: url.replace(/^https?:\/\//, ''), port: 443, pin: $('pin').value, label: name, token: t.token
+    dir, host: url.replace(/^https?:\/\//, ''), port: 443, label: name, token: t.token
   }));
   if (r) { toast('Paket dibuat di ' + dir, 'ok'); $('tname').value = ''; refresh(); }
 };
+
+async function syncStatus() {
+  const arr = await window.dl.tStat();
+  if (!Array.isArray(arr)) return;
+  online.clear();
+  arr.forEach(t => online.add(t));
+  document.querySelectorAll('.item').forEach(row => {
+    const tok = row.querySelector('[data-open]')?.dataset.open;
+    const st = row.querySelector('.st');
+    if (!st) return;
+    const on = tok && online.has(tok);
+    st.textContent = on ? 'online' : 'offline';
+    st.style.color = on ? '#33d17a' : '';
+  });
+}
 
 async function refresh() {
   const rows = await window.dl.tList();
@@ -106,21 +125,19 @@ async function refresh() {
     const d = document.createElement('div');
     d.className = 'item';
     d.dataset.id = t.id;
-    d.innerHTML = `<span>${t.name} <b class="st">offline</b></span>
+    d.innerHTML = renderRow(t, online.has(t.token)) + `
       <span><button class="b" data-open="${t.token}">Buka</button>
       <button class="b" data-del="${t.id}">x</button></span>`;
     box.append(d);
   }
   box.querySelectorAll('[data-open]').forEach(b => b.onclick = () => window.dl.tOpen(b.dataset.open));
   box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await window.dl.tDel(b.dataset.del); refresh(); });
+  syncStatus();
 }
 
-window.dl.on('t:online', t => {
-  const row = document.querySelector(`.item[data-id="${t.id}"]`);
-  if (row) { const s = row.querySelector('.st'); s.textContent = 'online'; s.style.color = '#33d17a'; }
-  else refresh();
-});
-window.dl.on('t:offline', () => refresh());
+window.dl.on('t:online', t => { online.add(t.token); refresh(); });
+window.dl.on('t:offline', tok => { if (tok) online.delete(tok); syncStatus(); });
+window.dl.on('t:unpaired', () => syncStatus());
 
 /* ---- host / kontroler ---- */
 $('gen').onclick = () => { $('pin').value = String(Math.floor(100000 + Math.random() * 900000)); };
@@ -145,3 +162,4 @@ $('silentStart').onchange = e => window.dl.cfgSet('silent', e.target.checked);
 window.dl.cfgGet('domain').then(v => { if (v) $('dom').value = v; });
 window.dl.cfgGet('pin').then(v => { if (v) $('pin').value = v; });
 refresh();
+setInterval(syncStatus, 3000);

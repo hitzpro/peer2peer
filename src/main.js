@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, screen, clipboard, session, desktopCapturer, Tray, Menu, nativeImage, dialog } = require('electron');
 const path = require('path');
 const net = require('net');
+const fs = require('fs');
 const { Host, PORT, SALT } = require('./host');
 const { MAGIC, json, Reader, pinHash } = require('./net');
 const screenMod = require('./screen');
@@ -10,11 +11,12 @@ const stealth = require('./stealth');
 const discovery = require('./discovery');
 const Relay = require('./relay');
 const Tunnel = require('./tunnel');
+const front = require('./front');
 const targets = require('./targets');
-let relay = null, tunnel = null, tunnelUrl = '';
-const fs = require('fs');
 
+let relay = null, tunnel = null, frontSrv = null, tunnelUrl = '', starting = false;
 const settings = require('./settings');
+
 const pin = () => {
   let p = settings.get('pin');
   if (!p) { p = String(Math.floor(100000 + Math.random() * 900000)); settings.set('pin', p); }
@@ -23,7 +25,7 @@ const pin = () => {
 
 const argv = process.argv.slice(1);
 let win = null, tray = null, host = null, sock = null, mode = null;
-let lastClip = '', lastTarget = null, retry = 0, stealthMode = argv.includes('--silent');
+let lastClip = '', retry = 0, stealthMode = argv.includes('--silent');
 
 app.setAppUserModelId('com.yourname.duarlink');
 
@@ -42,12 +44,12 @@ function createWindow(show) {
   win.on('close', e => { if (mode === 'host' && !app.__q) { e.preventDefault(); win.hide(); } });
 }
 
-/* ---------- mode: laptop ini jadi target ---------- */
+/* ---------- mode host ---------- */
 async function startHost(uiPin) {
   stopAll();
-  if (uiPin) settings.set('pin', uiPin);        // PIN dari UI dipakai & disimpan
+  if (uiPin) settings.set('pin', uiPin);
   mode = 'host';
-  host = new Host(pin());                       // kirim STRING, bukan fungsi pin
+  host = new Host(pin());
   host.on('connected', a => toUi('status', { state: 'connected', peer: a }));
   host.on('closed', () => toUi('status', { state: 'idle' }));
   host.on('clip', v => { lastClip = v; clipboard.writeText(v); toUi('clip', v); });
@@ -64,15 +66,15 @@ async function startHost(uiPin) {
   host.on('stealth', v => { stealthMode = v; win && win.setSkipTaskbar(v); if (v) { tray && tray.destroy(); tray = null; } else makeTray(); });
 
   await host.start();
-  discovery.start(() => ({ ip: lanIp(), port: PORT, pin: host.pin }));   // host.pin sekarang string
+  discovery.start(() => ({ ip: lanIp(), port: PORT, pin: host.pin }));
   if (!stealthMode) makeTray();
   toUi('host:ready', { ip: lanIp(), port: PORT, pin: host.pin });
-  toUi('pin', host.pin);                        // string → aman dikirim lewat IPC
+  toUi('pin', host.pin);
 }
 
-/* ---------- mode: kendalikan laptop lain ---------- */
+/* ---------- mode kontrol LAN ---------- */
 function startControl(h, p) {
-  stopAll(); mode = 'control'; lastTarget = { h, p }; retry = 0;
+  stopAll(); mode = 'control'; retry = 0;
   if (!win) createWindow(true);
   dial(h, p);
 }
@@ -135,10 +137,12 @@ ipcMain.handle('grab-frame', async (_e, id) => {
   return src ? src.thumbnail.toDataURL('image/jpeg', 60) : null;
 });
 ipcMain.handle('autostart', () => stealth.isAutostart());
-ipcMain.handle('client:has', () => require('fs').existsSync(client.bundled()));
-ipcMain.handle('client:gen', async (_e, d) =>
-  client.generate(d.dir, d.host || d.ip, d.port, d.pin, d.label, d.token));
-ipcMain.handle('client:qr', async (_e, ip, port, pin) => client.qr(client.payload(ip, port, pin)));
+ipcMain.handle('client:has', () => fs.existsSync(client.bundled()));
+ipcMain.handle('client:gen', async (_e, d) => {
+  const p = pin();
+  return client.generate(d.dir, d.host || d.ip, d.port, p, d.label, d.token);
+});
+ipcMain.handle('client:qr', async (_e, ip, port, p) => client.qr(client.payload(ip, port, p)));
 
 ipcMain.on('host:start', (_e, p) => startHost(p));
 ipcMain.on('control:start', (_e, d) => startControl(d.host, d.pin));
@@ -171,17 +175,14 @@ ipcMain.handle('push', async (_e, { paths, install }) => {
   return out;
 });
 
-const safe = (fn) => async (...a) => {
-  try { return { ok: true, v: await fn(...a) }; }
-  catch (e) { return { ok: false, msg: e.message }; }
-};
-
+const safe = fn => async (...a) => { try { return { ok: true, v: await fn(...a) }; } catch (e) { return { ok: false, msg: e.message }; } };
 
 ipcMain.handle('svc:start', safe(async () => { await startService(); return tunnelUrl; }));
-ipcMain.handle('svc:stop', safe(async () => { tunnel && tunnel.stop(); relay && relay.stop(); tunnel = null; relay = null; tunnelUrl = ''; return true; }));
+ipcMain.handle('svc:stop', safe(async () => { await stopService(); return true; }));
 ipcMain.handle('svc:url', () => tunnelUrl);
 ipcMain.handle('t:list', () => targets.list());
-ipcMain.handle('t:add', safe((_e, n) => targets.add(n)));
+ipcMain.handle('t:stat', () => (relay ? relay.onlineTokens() : []));
+ipcMain.handle('t:add', safe((_e, n) => ({ ...targets.add(n), pin: pin() })));
 ipcMain.handle('t:del', (_e, id) => { targets.remove(id); return true; });
 ipcMain.on('t:open', (_e, tok) => controlTarget(tok));
 ipcMain.handle('cfg:get', (_e, k) => settings.get(k));
@@ -192,38 +193,66 @@ app.whenReady().then(() => {
   if (argv.includes('--host')) { stealthMode = true; startHost(); }
   else createWindow(true);
   app.on('activate', () => createWindow(true));
+
+  const dom = settings.get('domain'), tok = settings.get('authtoken');
+  if (dom && tok) startService().catch(() => {});
 });
 app.on('window-all-closed', () => { if (mode !== 'host' && process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', () => { app.__q = true; stopAll(); });
 
+async function stopService() {
+  if (frontSrv) { frontSrv.close(); frontSrv = null; }
+  if (tunnel) { tunnel.stop(); tunnel = null; }
+  if (relay) { relay.stop(); relay = null; }
+  tunnelUrl = ''; starting = false;
+  toUi('tunnel', '');
+}
+
 async function startService() {
   if (relay && tunnelUrl) return tunnelUrl;
-  if (relay) return tunnelUrl;
+  if (starting) return tunnelUrl;
+  starting = true;
 
-  const bin = [
-    path.join(process.resourcesPath || '', 'bin', 'ngrok.exe'),
-    path.join(__dirname, '..', 'build', 'bin', 'ngrok.exe')
-  ].find(p => p && fs.existsSync(p));
-  if (!bin) throw new Error('ngrok.exe tidak ditemukan di paket');
+  try {
+    const bin = [
+      path.join(process.resourcesPath || '', 'bin', 'ngrok.exe'),
+      path.join(__dirname, '..', 'build', 'bin', 'ngrok.exe')
+    ].find(p => p && fs.existsSync(p));
+    if (!bin) throw new Error('ngrok.exe tidak ditemukan di paket');
 
-  relay = new Relay(targets.adminKey());
-  relay.on('online', t => toUi('t:online', { id: t.id, token: t.token, name: t.name }));
-  relay.on('offline', tok => toUi('t:offline', tok));
-  relay.on('unpaired', () => toUi('t:unpaired'));
-  await relay.start(47830);
+    if (!relay) {
+      relay = new Relay(targets.adminKey());
+      relay.on('online', t => toUi('t:online', { id: t.id, token: t.token, name: t.name }));
+      relay.on('offline', tok => toUi('t:offline', tok));
+      relay.on('unpaired', () => toUi('t:unpaired'));
+      await relay.start(front.RELAY);
+    }
 
-  tunnel = new Tunnel(bin);
-  tunnel.on('url', u => { tunnelUrl = u; toUi('tunnel', u); });
-  tunnel.on('fail', m => toUi('tunnel:fail', m));
-  tunnel.on('down', c => { tunnelUrl = ''; toUi('tunnel', ''); toUi('tunnel:fail', 'ngrok berhenti (kode ' + c + ')'); });
-  tunnel.start(47830, settings.get('domain') || '', settings.get('authtoken') || '');
-  return tunnelUrl;
+    if (!frontSrv) {
+      frontSrv = await front.start(47830, tok => !!targets.byToken(tok));
+      frontSrv.on('error', () => {});
+    }
+
+    if (!tunnel) {
+      tunnel = new Tunnel(bin);
+      tunnel.on('url', u => { tunnelUrl = u; toUi('tunnel', u); });
+      tunnel.on('fail', m => { toUi('tunnel:fail', m); });
+      tunnel.on('down', c => { tunnelUrl = ''; toUi('tunnel', ''); toUi('tunnel:fail', 'ngrok berhenti (kode ' + c + ')'); });
+      tunnel.start(47830, settings.get('domain') || '', settings.get('authtoken') || '');
+    }
+    return tunnelUrl;
+  } catch (e) {
+    await stopService();
+    throw e;
+  } finally {
+    starting = false;
+  }
 }
 
 function controlTarget(token) {
   stopAll(); mode = 'control';
   if (!win) createWindow(true);
-  const s = net.connect(47830, '127.0.0.1');
+  const s = net.connect(front.RELAY, '127.0.0.1');
   sock = s;
   let phase = 0, buf = '';
   const r = new Reader();
@@ -242,6 +271,7 @@ function controlTarget(token) {
       if (buf) { r.push(Buffer.from(buf, 'latin1')); buf = ''; }
       s.write(json({ t: 'hello', magic: MAGIC, hash: pinHash(pin(), SALT) }));
     }
+    else if (phase === 1 && line === 'NOPEER') { toUi('status', { state: 'error', msg: 'target sedang offline' }); s.destroy(); }
   };
 
   r.on('ok', () => toUi('status', { state: 'connected' }));
@@ -264,4 +294,4 @@ function controlTarget(token) {
 }
 
 process.on('uncaughtException', e => toUi('fatal', e.stack || e.message));
-process.on('unhandledRejection', e => toUi('fatal', String(e && e.stack || e)));
+process.on('unhandledRejection', e => toUi('fatal', String((e && e.stack) || e)));

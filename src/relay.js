@@ -4,7 +4,7 @@ const { EventEmitter } = require('events');
 class Relay extends EventEmitter {
   constructor(key) { super(); this.key = key; this.server = null; this.admin = null; this.agents = new Map(); this.pair = null; }
 
-  start(port = 47830) {
+  start(port = 47831) {
     this.server = net.createServer(s => this.attach(s));
     return new Promise((res, rej) => {
       this.server.once('error', rej);
@@ -13,6 +13,7 @@ class Relay extends EventEmitter {
   }
 
   attach(s) {
+    s.setNoDelay(true);
     s._mode = 'line'; s._buf = ''; s._role = null; s._token = null;
     s.on('data', d => this.onData(s, d));
     s.on('close', () => this.drop(s));
@@ -72,8 +73,7 @@ class Relay extends EventEmitter {
       this.pair = { admin: s, agent, token: arg };
       s._mode = 'raw'; agent._mode = 'raw';
       s._buf = ''; agent._buf = '';
-      s.write('PAIRED\n');
-      agent.write('PAIRED\n');
+      s.write('PAIRED\n'); agent.write('PAIRED\n');
       this.emit('paired', arg);
       return;
     }
@@ -97,7 +97,16 @@ class Relay extends EventEmitter {
     if (s === this.admin) { this.admin = null; this.unpair(); }
   }
 
-  stop() { this.unpair(); if (this.server) this.server.close(); this.server = null; }
+  onlineTokens() { return [...this.agents.keys()]; }
+
+  stop() {
+    this.unpair();
+    for (const s of this.agents.values()) { try { s.destroy(); } catch {} }
+    this.agents.clear();
+    if (this.admin) { try { this.admin.destroy(); } catch {} this.admin = null; }
+    if (this.server) this.server.close();
+    this.server = null;
+  }
 }
 
 module.exports = Relay;
