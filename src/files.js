@@ -24,7 +24,7 @@ async function send(sock, file, onProgress) {
     sock.write(chunk(id, seq++, buf.subarray(0, n)));
     off += n;
     onProgress && onProgress(off / st.size, name);
-    if (sock.bufferedAmount > 4 << 20) await drain(sock);
+    if (sock.writableLength > (4 << 20)) await drain(sock);
   }
   fs.closeSync(fd);
   sock.write(json({ t: 'file:end', id }));

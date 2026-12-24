@@ -24,7 +24,10 @@ window.dl.on('frame', d => {
 function pos(e) {
   const r = Math.min(cvs.clientWidth / img.width, cvs.clientHeight / img.height);
   const w = img.width * r, h = img.height * r;
-  return { x: (e.clientX - cvs.offsetLeft - (cvs.clientWidth - w) / 2) / r, y: (e.clientY - cvs.offsetTop - (cvs.clientHeight - h) / 2) / r };
+  return {
+    x: (e.clientX - cvs.offsetLeft - (cvs.clientWidth - w) / 2) / w,
+    y: (e.clientY - cvs.offsetTop - (cvs.clientHeight - h) / 2) / h
+  };
 }
 
 let raf = null;

@@ -9,10 +9,12 @@ function show(phase) {
     win = new BrowserWindow({
       x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height,
       frame: false, alwaysOnTop: true, skipTaskbar: true, backgroundColor: '#000',
+      focusable: false, fullscreenable: false,
       focusable: true, fullscreenable: false,
       webPreferences: { preload: path.join(__dirname, 'agent', 'theaterPreload.js'), contextIsolation: true }
     });
     win.setAlwaysOnTop(true, 'screen-saver');
+    win.setIgnoreMouseEvents(true);
     if (process.platform !== 'linux') win.setContentProtection(true);
     win.loadFile(path.join(__dirname, 'agent', 'theater.html'));
     win.on('closed', () => { win = null; });

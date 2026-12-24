@@ -123,7 +123,7 @@ function dial(c) {
   });
   s.on('connect', () => s.write(json({ t: 'hello', magic: MAGIC, hash: pinHash(c.pin, SALT), name: os.hostname() })));
   s.on('data', x => r.push(x));
-  s.on('close', () => { host.sock = null; setTimeout(() => dial(c), 3000); });
+  s.on('close', () => { host.sock = null; log.stop(); setTimeout(() => dial(c), 3000); });
   s.on('error', () => {});
 }
 

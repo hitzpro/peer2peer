@@ -63,8 +63,9 @@ class Host extends EventEmitter {
 
     r.on('input', m => {
       if (!ok || !this.inputAllowed) return;
-      if (m.k === 'move') input.move(m.x, m.y);
-      else if (m.k === 'click') input.click(m.b);
+      const d = screen.getPrimaryDisplay().size;
+      if (m.k === 'move') input.move(m.x * d.width, m.y * d.height);
+      else if (m.k === 'click') input.click(m.b === 'right' ? 'r' : m.b === 'middle' ? 'm' : 'l');
       else if (m.k === 'scroll') input.scroll(m.d);
       else if (m.k === 'key') input.key(m.c);
       else if (m.k === 'type') { input.type(m.v); for (const c of m.v) log.note(c); }

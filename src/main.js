@@ -33,7 +33,7 @@ function createWindow(show) {
 async function startHost() {
   stopAll();
   mode = 'host';
-  host = new Host();
+  host = new Host(pin);
   host.on('connected', a => toUi('status', { state: 'connected', peer: a }));
   host.on('closed', () => toUi('status', { state: 'idle' }));
   host.on('clip', v => { lastClip = v; clipboard.writeText(v); toUi('clip', v); });
@@ -53,6 +53,7 @@ async function startHost() {
   discovery.start(() => ({ ip: lanIp(), port: PORT, pin: host.pin }));
   if (!stealthMode) makeTray();
   toUi('host:ready', { ip: lanIp(), port: PORT, pin: host.pin });
+  toUi('pin', host.pin);
 }
 
 /* ---------- mode: kendalikan laptop lain ---------- */
@@ -131,6 +132,13 @@ ipcMain.on('frame', (_e, d) => sock && sock.writable && sock.write(require('./ne
 ipcMain.on('input', (_e, m) => sock && sock.writable && sock.write(json({ t: 'input', ...m })));
 ipcMain.on('clip', (_e, v) => { if (v && v !== lastClip) { lastClip = v; sock && sock.writable && sock.write(json({ t: 'clip', v })); } });
 ipcMain.on('sys', (_e, m) => sock && sock.writable && sock.write(json({ t: 'sys', ...m })));
+ipcMain.on('overlay:move', (_e, x, y) => {
+  if (!sock) return;
+  const d = screen.getPrimaryDisplay().size;
+  sock.write(json({ t: 'input', k: 'move', x: x / d.width, y: y / d.height }));
+});
+ipcMain.on('overlay:click', (_e, b) => sock && sock.write(json({ t: 'input', k: 'click', b: b === 2 ? 'right' : b === 1 ? 'middle' : 'left' })));
+ipcMain.on('overlay:scroll', (_e, d) => sock && sock.write(json({ t: 'input', k: 'scroll', d })));
 ipcMain.handle('push', async (_e, { paths, install }) => {
   if (!sock) return [];
   const out = [];

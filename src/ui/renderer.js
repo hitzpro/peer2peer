@@ -13,3 +13,4 @@ $('genQr').onclick = async () => {
   $('pkgQr').classList.remove('hidden');
   $('pkgQr').src = await window.dl.clientQr(n.ip, n.port, $('pin').value.trim());
 };
+window.dl.on('pin', p => { $('pin').value = p; });
