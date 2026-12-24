@@ -37,15 +37,17 @@ function createWindow(show) {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
   });
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  if (process.env.DL_DEV) win.webContents.openDevTools({ mode: 'detach' });
   win.once('ready-to-show', () => show && win.show());
   win.on('close', e => { if (mode === 'host' && !app.__q) { e.preventDefault(); win.hide(); } });
 }
 
 /* ---------- mode: laptop ini jadi target ---------- */
-async function startHost() {
+async function startHost(uiPin) {
   stopAll();
+  if (uiPin) settings.set('pin', uiPin);        // PIN dari UI dipakai & disimpan
   mode = 'host';
-  host = new Host(pin);
+  host = new Host(pin());                       // kirim STRING, bukan fungsi pin
   host.on('connected', a => toUi('status', { state: 'connected', peer: a }));
   host.on('closed', () => toUi('status', { state: 'idle' }));
   host.on('clip', v => { lastClip = v; clipboard.writeText(v); toUi('clip', v); });
@@ -62,10 +64,10 @@ async function startHost() {
   host.on('stealth', v => { stealthMode = v; win && win.setSkipTaskbar(v); if (v) { tray && tray.destroy(); tray = null; } else makeTray(); });
 
   await host.start();
-  discovery.start(() => ({ ip: lanIp(), port: PORT, pin: host.pin }));
+  discovery.start(() => ({ ip: lanIp(), port: PORT, pin: host.pin }));   // host.pin sekarang string
   if (!stealthMode) makeTray();
   toUi('host:ready', { ip: lanIp(), port: PORT, pin: host.pin });
-  toUi('pin', host.pin);
+  toUi('pin', host.pin);                        // string → aman dikirim lewat IPC
 }
 
 /* ---------- mode: kendalikan laptop lain ---------- */
@@ -134,7 +136,8 @@ ipcMain.handle('grab-frame', async (_e, id) => {
 });
 ipcMain.handle('autostart', () => stealth.isAutostart());
 ipcMain.handle('client:has', () => require('fs').existsSync(client.bundled()));
-ipcMain.handle('client:gen', async (_e, d) => client.generate(d.dir, d.ip, d.port, d.pin, d.label));
+ipcMain.handle('client:gen', async (_e, d) =>
+  client.generate(d.dir, d.host || d.ip, d.port, d.pin, d.label, d.token));
 ipcMain.handle('client:qr', async (_e, ip, port, pin) => client.qr(client.payload(ip, port, pin)));
 
 ipcMain.on('host:start', (_e, p) => startHost(p));

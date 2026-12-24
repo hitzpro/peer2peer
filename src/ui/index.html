@@ -5,25 +5,30 @@
 <title>DuarLink</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<div id="toasts"></div>
-<pre id="diag" class="hidden"></pre>
 <body>
 <div class="shell">
   <header>
     <div class="brand"><div class="dot"></div> DuarLink</div>
     <div id="badge" class="badge idle">idle</div>
   </header>
-<section class="card" style="grid-column:1/-1">
-  <h2>Layanan & target</h2>
-  <div class="row"><button class="primary" id="svc">Nyalakan layanan</button><span id="svcUrl" class="muted"></span></div>
-  <label>Domain statis ngrok (sekali saja)</label>
-  <div class="row"><input id="dom" placeholder="xxxx.ngrok-free.app"><button id="domSave">Simpan</button></div>
-  <label>Authtoken ngrok</label>
-  <div class="row"><input id="atok" type="password" placeholder="2abc..."><button id="atokSave">Simpan</button></div>
-  <label>Nama target baru</label>
-  <div class="row"><input id="tname" placeholder="Laptop kantor"><button class="primary" id="tadd">Tambah & buat paket</button></div>
-  <div id="tlist"></div>
-</section>
+
+  <section class="card" style="grid-column:1/-1">
+    <h2>Layanan & target</h2>
+    <div class="row"><button class="primary" id="svc">Nyalakan layanan</button><span id="svcUrl" class="muted"></span></div>
+    <label>Domain statis ngrok (sekali saja)</label>
+    <div class="row"><input id="dom" placeholder="xxxx.ngrok-free.app"><button id="domSave">Simpan</button></div>
+    <label>Authtoken ngrok</label>
+    <div class="row"><input id="atok" type="password" placeholder="2abc..."><button id="atokSave">Simpan</button></div>
+    <label>Nama target baru</label>
+    <div class="row"><input id="tname" placeholder="Laptop kantor"><button class="primary" id="tadd">Tambah &amp; buat paket</button></div>
+    <div id="tlist"></div>
+    <div class="row gap">
+      <button id="genPkg">Buat paket target (LAN)</button>
+      <button class="ghost" id="genQr">Tampilkan QR</button>
+    </div>
+    <div id="pkgInfo" class="info hidden"></div>
+    <img id="pkgQr" class="hidden" style="width:190px;border-radius:10px">
+  </section>
 
   <main>
     <section class="card">
@@ -56,6 +61,8 @@
 
   <footer><button id="stop" class="ghost">Putuskan</button><span id="log" class="muted"></span></footer>
 </div>
+<div id="toasts"></div>
+<pre id="diag" class="hidden"></pre>
 <script src="renderer.js"></script>
 </body>
 </html>
