@@ -49,9 +49,12 @@ window.dl.on('file:progress', p => { $('log').textContent = `kirim ${p.name} ${p
 
 /* ---- layanan & target ---- */
 $('svc').onclick = async () => {
-  $('svcUrl').textContent = 'menyiapkan…';
+  const btn = $('svc');
+  btn.disabled = true;
+  $('svcUrl').textContent = 'menyiapkan… (bisa sampai 30 detik)';
   const u = await call('Nyalakan layanan', () => window.dl.svcStart());
-  if (!u) $('svcUrl').textContent = '—';
+  btn.disabled = false;
+  $('svcUrl').textContent = u || 'gagal — lihat toast';
 };
 
 $('domSave').onclick = async () => {
@@ -103,6 +106,7 @@ $('tadd').onclick = async () => {
 };
 
 async function syncStatus() {
+  if (!window.dl.tStat) return;
   const arr = await window.dl.tStat();
   if (!Array.isArray(arr)) return;
   online.clear();

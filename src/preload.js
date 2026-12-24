@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('dl', {
   tAdd: n => ipcRenderer.invoke('t:add', n),
   tDel: id => ipcRenderer.invoke('t:del', id),
   tOpen: tok => ipcRenderer.send('t:open', tok),
+  tStat: () => ipcRenderer.invoke('t:stat'),
 
   cfgGet: k => ipcRenderer.invoke('cfg:get', k),
   cfgSet: (k, v) => ipcRenderer.invoke('cfg:set', k, v),

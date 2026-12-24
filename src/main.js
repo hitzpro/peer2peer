@@ -177,7 +177,7 @@ ipcMain.handle('push', async (_e, { paths, install }) => {
 
 const safe = fn => async (...a) => { try { return { ok: true, v: await fn(...a) }; } catch (e) { return { ok: false, msg: e.message }; } };
 
-ipcMain.handle('svc:start', safe(async () => { await startService(); return tunnelUrl; }));
+ipcMain.handle('svc:start', safe(async () => await startService()));
 ipcMain.handle('svc:stop', safe(async () => { await stopService(); return true; }));
 ipcMain.handle('svc:url', () => tunnelUrl);
 ipcMain.handle('t:list', () => targets.list());
@@ -209,44 +209,47 @@ async function stopService() {
 }
 
 async function startService() {
-  if (relay && tunnelUrl) return tunnelUrl;
-  if (starting) return tunnelUrl;
-  starting = true;
+  if (tunnelUrl) return tunnelUrl;
+  if (starting) return starting;
+  starting = startServiceInner().finally(() => { starting = null; });
+  return starting;
+}
 
-  try {
-    const bin = [
-      path.join(process.resourcesPath || '', 'bin', 'ngrok.exe'),
-      path.join(__dirname, '..', 'build', 'bin', 'ngrok.exe')
-    ].find(p => p && fs.existsSync(p));
-    if (!bin) throw new Error('ngrok.exe tidak ditemukan di paket');
+async function startServiceInner() {
+  const bin = [
+    path.join(process.resourcesPath || '', 'bin', 'ngrok.exe'),
+    path.join(__dirname, '..', 'build', 'bin', 'ngrok.exe')
+  ].find(p => p && fs.existsSync(p));
+  if (!bin) throw new Error('ngrok.exe tidak ditemukan di paket');
 
-    if (!relay) {
-      relay = new Relay(targets.adminKey());
-      relay.on('online', t => toUi('t:online', { id: t.id, token: t.token, name: t.name }));
-      relay.on('offline', tok => toUi('t:offline', tok));
-      relay.on('unpaired', () => toUi('t:unpaired'));
-      await relay.start(front.RELAY);
-    }
-
-    if (!frontSrv) {
-      frontSrv = await front.start(47830, tok => !!targets.byToken(tok));
-      frontSrv.on('error', () => {});
-    }
-
-    if (!tunnel) {
-      tunnel = new Tunnel(bin);
-      tunnel.on('url', u => { tunnelUrl = u; toUi('tunnel', u); });
-      tunnel.on('fail', m => { toUi('tunnel:fail', m); });
-      tunnel.on('down', c => { tunnelUrl = ''; toUi('tunnel', ''); toUi('tunnel:fail', 'ngrok berhenti (kode ' + c + ')'); });
-      tunnel.start(47830, settings.get('domain') || '', settings.get('authtoken') || '');
-    }
-    return tunnelUrl;
-  } catch (e) {
-    await stopService();
-    throw e;
-  } finally {
-    starting = false;
+  if (!relay) {
+    relay = new Relay(targets.adminKey());
+    relay.on('online', t => toUi('t:online', { id: t.id, token: t.token, name: t.name }));
+    relay.on('offline', tok => toUi('t:offline', tok));
+    relay.on('unpaired', () => toUi('t:unpaired'));
+    try { await relay.start(front.RELAY); }
+    catch (e) { relay = null; throw new Error(e.code === 'EADDRINUSE' ? 'port 47831 dipakai proses lain' : e.message); }
   }
+
+  if (!frontSrv) {
+    try { frontSrv = await front.start(47830, tok => !!targets.byToken(tok)); }
+    catch (e) { throw new Error(e.code === 'EADDRINUSE' ? 'port 47830 dipakai — app versi lama masih jalan? tutup dulu' : e.message); }
+  }
+
+  if (tunnel) { tunnel.stop(); tunnel = null; }
+  tunnel = new Tunnel(bin);
+  tunnel.on('url', u => { tunnelUrl = u; toUi('tunnel', u); });
+  tunnel.on('fail', m => toUi('tunnel:fail', m));
+  tunnel.on('down', c => { tunnelUrl = ''; toUi('tunnel', ''); toUi('tunnel:fail', 'ngrok berhenti (kode ' + c + ')'); });
+
+  await new Promise((res, rej) => {
+    const to = setTimeout(() => rej(new Error('ngrok tidak memberi URL dalam 30 detik')), 30000);
+    tunnel.once('url', u => { clearTimeout(to); res(u); });
+    tunnel.once('fail', m => { clearTimeout(to); rej(new Error(m)); });
+    tunnel.start(47830, settings.get('domain') || '', settings.get('authtoken') || '');
+  });
+
+  return tunnelUrl;
 }
 
 function controlTarget(token) {
