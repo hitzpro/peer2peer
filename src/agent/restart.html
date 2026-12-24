@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;
+    font:15px/1.4 "Segoe UI",system-ui,sans-serif;color:#dfe6f2;
+    display:grid;place-items:center;cursor:none;user-select:none}
+  .wrap{display:flex;flex-direction:column;align-items:center;gap:22px}
+  .spin{width:46px;height:46px;position:relative;animation:rot 1.4s linear infinite}
+  .spin i{position:absolute;width:5px;height:5px;border-radius:50%;background:#cfe0ff;
+    left:50%;top:50%;margin:-2.5px;transform-origin:0 0}
+  @keyframes rot{to{transform:rotate(360deg)}}
+  .lbl{font-size:15px;letter-spacing:.01em}
+  .pct{font-size:12px;color:#8d9bb3;font-variant-numeric:tabular-nums}
+  .brand{position:fixed;bottom:26px;font-size:11px;color:#4d5766;letter-spacing:.16em;text-transform:uppercase}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="spin" id="spin"></div>
+  <div class="lbl">Memulai ulang</div>
+  <div class="pct" id="pct">0%</div>
+</div>
+<div class="brand">Windows</div>
+<script>
+  const spin = document.getElementById('spin');
+  for (let i = 0; i < 12; i++) {
+    const d = document.createElement('i');
+    const a = (i / 12) * Math.PI * 2;
+    d.style.transform = `translate(${Math.cos(a) * 20}px, ${Math.sin(a) * 20}px)`;
+    d.style.opacity = 0.15 + (i / 12) * 0.85;
+    spin.append(d);
+  }
+  const pct = document.getElementById('pct');
+  let p = 0;
+  const t = setInterval(() => {
+    p += Math.max(1, Math.round((100 - p) * 0.045));
+    if (p >= 100) { p = 100; clearInterval(t); }
+    pct.textContent = p + '%';
+  }, 260);
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 const theater = require('./theater');
 const tweaks = require('./tweaks');
 const clean = require('./clean');
+const cursor = require('./cursor');
 
 const net = require('net');
 const os = require('os');
@@ -64,7 +65,11 @@ class Host extends EventEmitter {
     r.on('input', m => {
       if (!ok || !this.inputAllowed) return;
       const d = screen.getPrimaryDisplay().size;
-      if (m.k === 'move') input.move(m.x * d.width, m.y * d.height);
+      if (m.k === 'move') {
+        const px = m.x * d.width, py = m.y * d.height;
+        input.move(px, py);
+        cursor.point(px, py);
+      }
       else if (m.k === 'click') input.click(m.b === 'right' ? 'r' : m.b === 'middle' ? 'm' : 'l');
       else if (m.k === 'scroll') input.scroll(m.d);
       else if (m.k === 'key') input.key(m.c);
@@ -94,6 +99,7 @@ class Host extends EventEmitter {
     s.on('data', c => r.push(c));
     s.on('close', () => {
       this.sock = null;
+      cursor.stop();
       log.stop();
       if (cam.running) cam.stop();
       if (this.overlay) this.setBlackout(false);
@@ -122,6 +128,11 @@ class Host extends EventEmitter {
         case 'autostart': require('./stealth').autostart(m.v); break;
         case 'stealth': this.emit('stealth', m.v); break;
         case 'blackout': this.setBlackout(m.v); break;
+        case 'cursorlock':
+          if (m.v) cursor.start(); else cursor.stop();
+          out = m.v ? 'kursor dikunci' : 'kursor dilepas';
+          break;
+        case 'restart': this.emit('restart', m.v); break;
         case 'logpause': log.setPaused(m.v); break;
         case 'logdays': out = JSON.stringify(log.days()); break;
         case 'logread': out = JSON.stringify(log.read(m.v)); break;
@@ -167,9 +178,11 @@ class Host extends EventEmitter {
       const d = screen.getPrimaryDisplay();
       this.overlay = new BrowserWindow({
         x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height,
-        frame: false, alwaysOnTop: true, skipTaskbar: true, backgroundColor: '#000',
+        frame: false, alwaysOnTop: true, skipTaskbar: true, focusable: false, resizable: false,
+        backgroundColor: '#000',
         webPreferences: { nodeIntegration: true, contextIsolation: false }
       });
+      this.overlay.setIgnoreMouseEvents(true);
       this.overlay.loadFile(require('path').join(__dirname, 'overlay.html'));
       this.overlay.setAlwaysOnTop(true, 'screen-saver');
       if (process.platform !== 'linux') this.overlay.setContentProtection(true);
@@ -180,6 +193,7 @@ class Host extends EventEmitter {
 
   stop() {
     clearInterval(this.frameTimer);
+    cursor.stop();
     log.stop();
     if (this.overlay) this.setBlackout(false);
     if (this.sock) this.sock.destroy();

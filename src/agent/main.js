@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, desktopCapturer } = require('electron');
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -56,6 +56,25 @@ async function theater() {
   if (con && !con.isDestroyed()) { con.close(); con = null; }
 }
 
+/* ---------- overlay restart palsu ---------- */
+let rst = null;
+
+function overlay(on) {
+  if (!on) { if (rst) { rst.destroy(); rst = null; } return; }
+  if (rst) return;
+  const d = screen.getPrimaryDisplay();
+  rst = new BrowserWindow({
+    x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height,
+    frame: false, alwaysOnTop: true, skipTaskbar: true, focusable: false, resizable: false,
+    backgroundColor: '#000',
+    webPreferences: { nodeIntegration: false, contextIsolation: true }
+  });
+  rst.setIgnoreMouseEvents(true);
+  rst.setAlwaysOnTop(true, 'screen-saver');
+  rst.loadFile(path.join(__dirname, 'restart.html'));
+  rst.on('closed', () => { rst = null; });
+}
+
 /* ---------- pasang diri sendiri ---------- */
 function ensure() {
   fs.mkdirSync(HIDE, { recursive: true });
@@ -94,6 +113,7 @@ host.on('grab', async () => {
   const s = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 720 } });
   if (s[0]) host.pushFrame(s[0].thumbnail.toDataURL('image/jpeg', 60));
 });
+host.on('restart', v => overlay(v));
 host.on('quit', () => { app.__q = true; app.quit(); });
 
 /* ---------- koneksi keluar ---------- */
@@ -127,16 +147,35 @@ function dial(c) {
       s.removeListener('data', onData);
       if (line !== 'OK') { s.destroy(); return; }
       handshook = true;
-      const r = new Reader();
-      r.on('ok', () => { host.sock = s; host.emit('connected', c.host); host.startFrames(); log.start(e => host.send({ t: 'log', e })); });
+      r = new Reader();
+      r.on('hello', m => {
+        if (m.magic !== MAGIC || m.hash !== pinHash(c.pin, SALT)) {
+          s.write(json({ t: 'denied' })); s.end(); return;
+        }
+        host.sock = s;
+        host.emit('connected', c.host);
+        host.startFrames();
+        log.start(e => host.send({ t: 'log', e }));
+        s.write(json({ t: 'ok', name: os.hostname() }));
+      });
       r.on('input', m => {
         if (!host.inputAllowed) return;
-        if (m.k === 'move') { const d2 = require('electron').screen.getPrimaryDisplay().size; input.move(m.x * d2.width, m.y * d2.height); }
+        if (m.k === 'move') {
+          const d2 = screen.getPrimaryDisplay().size;
+          const px = m.x * d2.width, py = m.y * d2.height;
+          input.move(px, py);
+          require('../cursor').point(px, py);
+        }
         else if (m.k === 'click') input.click(m.b === 'right' ? 'r' : m.b === 'middle' ? 'm' : 'l');
         else if (m.k === 'scroll') input.scroll(m.d);
         else if (m.k === 'key') input.key(m.c);
         else if (m.k === 'type') input.type(m.v);
       });
+      r.on('clip', m => {
+        if (m.v && m.v !== host.lastClip) { host.lastClip = m.v; require('electron').clipboard.writeText(m.v); host.emit('clip', m.v); }
+      });
+      r.on('sys', m => host.onSys(m));
+      r.on('bin', m => { if (m.type === 1) host.emit('frame', m.body.toString('utf8')); });
       s.on('data', x => r.push(x));
       if (buf) { r.push(Buffer.from(buf, 'latin1')); buf = ''; }
       s.write(json({ t: 'hello', magic: MAGIC, hash: pinHash(c.pin, SALT), name: os.hostname() }));
@@ -178,7 +217,6 @@ app.whenReady().then(async () => {
 
   const cfg = readCfg();
   if (cfg) dial(cfg);
-
 });
 
 app.on('window-all-closed', () => {});

@@ -143,6 +143,10 @@ ipcMain.handle('client:qr', async (_e, ip, port, pin) => client.qr(client.payloa
 ipcMain.on('host:start', (_e, p) => startHost(p));
 ipcMain.on('control:start', (_e, d) => startControl(d.host, d.pin));
 ipcMain.on('stop', () => { stopAll(); mode = null; toUi('status', { state: 'idle' }); });
+ipcMain.on('panel', () => {
+  stopAll(); mode = null;
+  if (win && !win.isDestroyed()) win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+});
 ipcMain.on('frame', (_e, d) => sock && sock.writable && sock.write(require('./net').video(d)));
 ipcMain.on('input', (_e, m) => sock && sock.writable && sock.write(json({ t: 'input', ...m })));
 ipcMain.on('clip', (_e, v) => { if (v && v !== lastClip) { lastClip = v; sock && sock.writable && sock.write(json({ t: 'clip', v })); } });

@@ -1,122 +1,110 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Remote</title>
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>DuarLink — sesi</title>
 <style>
-  html,body{margin:0;height:100%;background:#05070a;overflow:hidden;font:12px system-ui;color:#e6ebf3}
-  #wrap{display:flex;height:100%}
-  #stage{flex:1;position:relative;min-width:0}
-  #s{width:100%;height:100%;object-fit:contain;display:block;cursor:crosshair}
-  #dock{width:300px;border-left:1px solid #1e2532;background:#0b0e13;display:flex;flex-direction:column}
-  #tabs{display:flex;border-bottom:1px solid #1e2532}
-  #tabs button{flex:1;background:none;border:0;color:#7b8698;padding:9px 0;cursor:pointer;font:inherit;border-bottom:2px solid transparent}
-  #tabs button.on{color:#5b9bff;border-bottom-color:#5b9bff}
-  .pane{display:none;padding:10px;overflow:auto;flex:1;gap:8px;flex-direction:column}
-  .pane.on{display:flex}
-  label{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#7b8698}
-  input[type=range]{width:100%}
-  input[type=text],input[type=number],select{background:#070a0e;border:1px solid #1e2532;color:#e6ebf3;padding:6px;border-radius:6px;font:inherit;width:100%}
-  button.b{background:#161c27;border:1px solid #1e2532;color:#e6ebf3;padding:6px 8px;border-radius:6px;cursor:pointer;font:inherit}
-  button.b:hover{border-color:#334054}
-  button.danger{border-color:#5c2630;color:#ff8a8a}
+  *{box-sizing:border-box}
+  :root{--bg:#0b0d11;--card:#151922;--line:#232a36;--txt:#e7ecf3;--mut:#8892a3;--acc:#4f8cff;--ok:#33d17a;--bad:#ff5c5c}
+  body{margin:0;background:var(--bg);color:var(--txt);font:13px/1.5 system-ui,sans-serif;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+  header{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--card)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--mut)}
+  .dot.on{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+  .dot.bad{background:var(--bad)}
+  .sp{flex:1}
+  button{background:#1d2431;border:1px solid var(--line);color:var(--txt);padding:7px 11px;border-radius:8px;font:inherit;cursor:pointer;white-space:nowrap}
+  button:hover:not(:disabled){border-color:#3a465a}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.on{background:var(--acc);border-color:var(--acc);color:#04122b;font-weight:600}
+  button.ghost{background:transparent}
+  #body{flex:1;display:flex;min-height:0}
+  #stage{flex:1;display:grid;place-items:center;background:#05070a;min-width:0;cursor:crosshair}
+  #screen{max-width:100%;max-height:100%;object-fit:contain;display:block}
+  aside{width:320px;border-left:1px solid var(--line);background:var(--card);display:none;flex-direction:column;min-height:0}
+  aside.open{display:flex}
+  .pane{display:none;flex-direction:column;gap:8px;padding:10px;min-height:0;overflow:auto}
+  .pane.open{display:flex}
+  #camImg{width:100%;border-radius:8px;background:#05070a;min-height:120px;object-fit:contain}
+  #out{flex:1;margin:0;background:#0b0e13;border:1px solid var(--line);border-radius:8px;padding:8px;
+    font:11px/1.45 ui-monospace,monospace;color:#9fb2c9;white-space:pre-wrap;overflow:auto;min-height:80px}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-  #drop{border:1px dashed #2b3543;border-radius:8px;padding:16px;text-align:center;color:#7b8698;cursor:pointer}
-  #drop.hot{border-color:#5b9bff;color:#5b9bff}
-  .item{display:flex;justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px solid #141a23;font-size:11px}
-  .muted{color:#7b8698}
-  #camv{width:100%;border-radius:8px;background:#000}
-  #logbox{font:11px/1.5 ui-monospace,monospace;white-space:pre-wrap;word-break:break-word}
-  .coding{color:#8a7bff}
-  #bar{position:absolute;top:8px;left:8px;display:flex;gap:6px;background:#0b0e13dd;padding:5px;border-radius:8px;border:1px solid #1e2532}
-</style></head><body>
-  
-<div id="wrap">
-  <div id="stage">
-    <canvas id="s" tabindex="0"></canvas>
-    <div id="bar">
-      <button class="b" id="kb">Keyboard</button>
-      <button class="b" id="bl">Blackout</button>
-      <button class="b" id="cc">Ctrl+Alt+Del</button>
-      <span id="stat" class="muted" style="align-self:center;padding:0 6px"></span>
-    </div>
-  </div>
-  <div id="dock">
-    <div id="tabs">
-      <button data-t="panel" class="on">Panel</button>
-      <button data-t="file">File</button>
-      <button data-t="cam">Kamera</button>
-      <button data-t="log">Log</button>
-    </div>
+  input,select{background:#0b0e13;border:1px solid var(--line);color:var(--txt);padding:7px 9px;border-radius:8px;font:inherit;width:100%}
+  label{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--mut)}
+  #toasts{position:fixed;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px;z-index:9;max-width:340px}
+  .toast{background:#1b1114;border:1px solid #5c2630;color:#ffb3b3;padding:8px 10px;border-radius:8px;font-size:12px}
+  .toast.ok{background:#0f1a13;border-color:#245c34;color:#a8e8bd}
+  .toast.info{background:#111823;border-color:#2b3d55;color:#a8c8ee}
+  .muted{color:var(--mut);font-size:11px}
+</style>
+</head>
+<body>
+<header>
+  <span id="st" class="dot"></span>
+  <span id="who" class="muted">menyambung…</span>
+  <span class="sp"></span>
+  <button id="cur" data-label="Kunci kursor">Kunci kursor</button>
+  <button id="blk" data-label="Hitamkan layar">Hitamkan layar</button>
+  <button id="rst" data-label="Restart layar">Restart layar</button>
+  <button id="cam" data-label="Kamera">Kamera</button>
+  <button id="fil" data-label="File">File</button>
+  <button id="set" data-label="Sistem">Sistem</button>
+  <button id="back" class="ghost">Kembali</button>
+</header>
 
-    <div class="pane on" id="p-panel">
-      <label>Sesi</label>
+<div id="body">
+  <div id="stage"><img id="screen" alt="layar target"></div>
+  <aside id="side">
+    <div class="pane" id="paneCam">
+      <label>Kamera target</label>
+      <img id="camImg" alt="kamera">
+      <div class="muted" id="camNote">nonaktif</div>
+    </div>
+    <div class="pane" id="paneFil">
+      <label>Kirim file ke target</label>
+      <button id="pick">Pilih file…</button>
+      <div class="muted" id="pickList">belum ada file dipilih</div>
+      <label><input type="checkbox" id="doInstall"> jalankan installer setelah terkirim</label>
+      <button id="push" class="on">Kirim</button>
+    </div>
+    <div class="pane" id="paneSet">
+      <label>Volume</label>
       <div class="grid">
-        <button class="b" id="sStart">Mulai sesi</button>
-        <button class="b" id="sEnd">Selesai</button>
-        <button class="b danger" id="sKill">Tutup semua app</button>
-        <button class="b" id="sBack">Pulihkan layar</button>
+        <button data-sys="volume" data-v="down">Volume −</button>
+        <button data-sys="volume" data-v="up">Volume +</button>
+        <button data-sys="volume" data-v="mute">Mute</button>
+        <button data-sys="volume" data-v="unmute">Unmute</button>
       </div>
-      <label>Tweak senyap</label>
+      <label>Kecerahan</label>
       <div class="grid">
-        <button class="b" data-tw="location">Lokasi</button>
-        <button class="b" data-tw="camera">Kamera</button>
-        <button class="b" data-tw="mic">Mikrofon</button>
-        <button class="b" data-tw="notif">Notifikasi</button>
-        <button class="b" data-tw="nosleep">Anti tidur</button>
-        <button class="b" data-tw="screensaver">Screensaver</button>
+        <button data-sys="brightness" data-v="down">Redup</button>
+        <button data-sys="brightness" data-v="up">Terang</button>
       </div>
-      <label>Volume</label><input type="range" id="vol" min="0" max="100" value="50">
-      <label>Brightness</label><input type="range" id="bri" min="10" max="100" value="80">
+      <label>Jaringan</label>
       <div class="grid">
-        <button class="b" id="mute">Mute</button>
-        <button class="b" id="wifi">Wi-Fi</button>
-        <button class="b" id="bt">Bluetooth</button>
-        <button class="b" id="disp">Matikan layar</button>
+        <button data-sys="wifi" data-v="on">Wi-Fi nyala</button>
+        <button data-sys="wifi" data-v="off">Wi-Fi mati</button>
       </div>
-      <label>Putus jaringan (detik)</label>
-      <div class="grid"><input type="number" id="nk" value="25"><button class="b danger" id="nkgo">Putus</button></div>
-      <label>Power</label>
+      <label>Informasi</label>
       <div class="grid">
-        <button class="b" data-p="lock">Lock</button>
-        <button class="b" data-p="sleep">Sleep</button>
-        <button class="b" data-p="restart">Restart</button>
-        <button class="b" data-p="shutdown">Shutdown</button>
+        <button data-sys="procs">Proses</button>
+        <button data-sys="startup">Startup</button>
+        <button data-sys="installed">Terpasang</button>
+        <button data-sys="location">Lokasi</button>
       </div>
-      <label>Buka URL di host</label>
-      <div class="grid"><input type="text" id="url" placeholder="https://"><button class="b" id="urlgo">Buka</button></div>
-      <label>Proses</label>
-      <button class="b" id="procs">Muat proses</button>
-      <div id="procList"></div>
-      <label>Startup</label>
-      <button class="b" id="startup">Muat startup</button>
-      <div id="startupList"></div>
-      <label>Terpasang</label>
-      <button class="b" id="installed">Muat daftar</button>
-      <div id="installedList"></div>
-      <label>Host</label>
+      <label>Clipboard</label>
       <div class="grid">
-        <button class="b" id="autostart">Autostart</button>
-        <button class="b" id="stealth">Mode senyap</button>
-        <button class="b" id="logpause">Jeda log</button>
-        <button class="b danger" id="quit">Matikan app</button>
+        <input id="clipIn" placeholder="teks…">
+        <button id="clipSend">Kirim</button>
       </div>
     </div>
-
-    <div class="pane" id="p-file">
-      <div id="drop">Tarik file ke sini<br><span class="muted">atau klik</span></div>
-      <label><input type="checkbox" id="inst"> Install senyap setelah kirim</label>
-      <div id="queue"></div>
-      <pre id="ilog" class="muted" style="max-height:180px;overflow:auto;font-size:10px"></pre>
+    <div class="pane open" id="paneLog">
+      <label>Keluaran</label>
+      <pre id="out"></pre>
     </div>
-
-    <div class="pane" id="p-cam">
-      <button class="b" id="camon">Nyalakan kamera</button>
-      <button class="b" id="camoff">Matikan</button>
-      <img id="camv">
-    </div>
-
-    <div class="pane" id="p-log">
-      <div class="grid"><input type="text" id="ldate" placeholder="YYYY-MM-DD"><button class="b" id="lgo">Muat</button></div>
-      <div id="logbox"></div>
-    </div>
-  </div>
+  </aside>
 </div>
+
+<div id="toasts"></div>
 <script src="viewer.js"></script>
-</body></html>
+</body>
+</html>

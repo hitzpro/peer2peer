@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('dl', {
   hostStart: p => ipcRenderer.send('host:start', p),
   controlStart: (host, pin) => ipcRenderer.send('control:start', { host, pin }),
   stop: () => ipcRenderer.send('stop'),
+  panel: () => ipcRenderer.send('panel'),
   sys: m => ipcRenderer.send('sys', m),
   frame: d => ipcRenderer.send('frame', d),
   input: m => ipcRenderer.send('input', m),

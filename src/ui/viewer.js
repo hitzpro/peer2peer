@@ -1,148 +1,194 @@
 const $ = id => document.getElementById(id);
-const cvs = $('s'), ctx = cvs.getContext('2d');
-const img = new Image();
-let capturing = false;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const sys = (a, v) => window.dl.sys({ a, v });
 
-const fit = () => {
-  const d = devicePixelRatio || 1;
-  cvs.width = cvs.clientWidth * d; cvs.height = cvs.clientHeight * d;
-  ctx.setTransform(d, 0, 0, d, 0, 0);
+const CD = { blk: 1600, rst: 9000, cam: 2200, cur: 1200 };
+const state = { blk: false, cam: false, cur: false };
+const locked = new Map();
+const img = $('screen');
+let picked = [];
+
+const toast = (msg, kind = 'err') => {
+  const d = document.createElement('div');
+  d.className = 'toast ' + kind;
+  d.textContent = msg;
+  d.onclick = () => d.remove();
+  $('toasts').append(d);
+  setTimeout(() => d.remove(), 4000);
 };
-addEventListener('resize', fit); fit();
 
-window.dl.on('frame', d => {
-  img.onload = () => {
-    ctx.fillStyle = '#05070a';
-    ctx.fillRect(0, 0, cvs.clientWidth, cvs.clientHeight);
-    const r = Math.min(cvs.clientWidth / img.width, cvs.clientHeight / img.height);
-    const w = img.width * r, h = img.height * r;
-    ctx.drawImage(img, (cvs.clientWidth - w) / 2, (cvs.clientHeight - h) / 2, w, h);
-  };
-  img.src = d;
+function gate(btn) {
+  if (locked.has(btn.id)) return false;
+  const ms = CD[btn.id] || 1200;
+  const label = btn.dataset.label;
+  let left = Math.ceil(ms / 1000);
+  locked.set(btn.id, true);
+  btn.disabled = true;
+  const paint = () => { btn.textContent = left > 0 ? `${label} · ${left}` : label; };
+  paint();
+  const t = setInterval(() => {
+    left--;
+    paint();
+    if (left <= 0) { clearInterval(t); btn.disabled = false; locked.delete(btn.id); }
+  }, 1000);
+  return true;
+}
+
+const mark = (btn, on) => btn.classList.toggle('on', !!on);
+
+/* ---------- layar ---------- */
+window.dl.on('frame', d => { if (d) img.src = d; });
+
+/* ---------- status ---------- */
+window.dl.on('status', s => {
+  const dot = $('st');
+  dot.className = 'dot' + (s.state === 'connected' ? ' on' : s.state === 'error' ? ' bad' : '');
+  $('who').textContent =
+    s.state === 'connected' ? 'terhubung' + (s.name ? ' · ' + s.name : '') :
+    s.state === 'reconnect' ? 'menyambung ulang…' :
+    s.state === 'error' ? (s.msg || 'gagal') : 'idle';
+  if (s.state === 'error') toast(s.msg || 'gagal');
 });
 
-function pos(e) {
-  const r = Math.min(cvs.clientWidth / img.width, cvs.clientHeight / img.height);
-  const w = img.width * r, h = img.height * r;
+/* ---------- keluaran ---------- */
+const line = t => {
+  const p = $('out');
+  p.textContent = (t + '\n' + p.textContent).slice(0, 8000);
+};
+window.dl.on('sys', m => line(`[${m.a}] ${typeof m.v === 'string' ? m.v : JSON.stringify(m.v)}`));
+window.dl.on('log', e => line('log: ' + e));
+window.dl.on('install:log', v => line('install: ' + v));
+window.dl.on('install:done', m => line('install selesai: ' + (m.ok ? 'ok' : m.msg)));
+window.dl.on('file:progress', p => line(`kirim ${p.name} ${p.prog}%`));
+window.dl.on('file:done', m => line('file masuk: ' + m.name));
+window.dl.on('file:error', m => line('file gagal: ' + m.name + ' — ' + m.msg));
+window.dl.on('fatal', m => line('crash: ' + m));
+
+/* ---------- clipboard masuk ---------- */
+window.dl.on('clip', v => { $('clipIn').value = v; line('clipboard target: ' + v); });
+$('clipSend').onclick = () => { const v = $('clipIn').value; if (v) window.dl.clip(v); };
+
+/* ---------- input ---------- */
+const norm = e => {
+  const r = img.getBoundingClientRect();
+  const nw = img.naturalWidth || 1280, nh = img.naturalHeight || 720;
+  const s = Math.min(r.width / nw, r.height / nh);
+  const w = nw * s, h = nh * s;
+  const ox = r.left + (r.width - w) / 2, oy = r.top + (r.height - h) / 2;
   return {
-    x: (e.clientX - cvs.offsetLeft - (cvs.clientWidth - w) / 2) / w,
-    y: (e.clientY - cvs.offsetTop - (cvs.clientHeight - h) / 2) / h
+    x: Math.min(1, Math.max(0, (e.clientX - ox) / w)),
+    y: Math.min(1, Math.max(0, (e.clientY - oy) / h))
+  };
+};
+
+let pend = null, busy = false;
+$('stage').addEventListener('mousemove', e => {
+  pend = norm(e);
+  if (busy) return;
+  busy = true;
+  requestAnimationFrame(() => { busy = false; if (pend) window.dl.input({ k: 'move', ...pend }); });
+});
+$('stage').addEventListener('mousedown', e => {
+  e.preventDefault();
+  const p = norm(e);
+  window.dl.input({ k: 'move', ...p });
+  window.dl.input({ k: 'click', b: e.button });
+});
+$('stage').addEventListener('contextmenu', e => e.preventDefault());
+$('stage').addEventListener('wheel', e => {
+  e.preventDefault();
+  window.dl.input({ k: 'scroll', d: e.deltaY > 0 ? -1 : 1 });
+}, { passive: false });
+
+const KEYS = {
+  Enter: 'Enter', Backspace: 'Backspace', Tab: 'Tab', Escape: 'Escape', Delete: 'Delete',
+  ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down',
+  Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown',
+  F1: 'F1', F2: 'F2', F3: 'F3', F4: 'F4', F5: 'F5', F6: 'F6',
+  F7: 'F7', F8: 'F8', F9: 'F9', F10: 'F10', F11: 'F11', F12: 'F12'
+};
+
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.ctrlKey && e.key.toLowerCase() === 'v') return;
+  if (KEYS[e.key]) { e.preventDefault(); window.dl.input({ k: 'key', c: KEYS[e.key] }); return; }
+  if (e.key.length === 1 && !e.ctrlKey && !e.altKey) { e.preventDefault(); window.dl.input({ k: 'type', v: e.key }); }
+});
+
+addEventListener('paste', e => {
+  const v = (e.clipboardData || window.clipboardData).getData('text');
+  if (v) window.dl.clip(v);
+});
+
+/* ---------- toolbar ---------- */
+$('cur').onclick = () => {
+  if (!gate($('cur'))) return;
+  state.cur = !state.cur;
+  mark($('cur'), state.cur);
+  sys('cursorlock', state.cur ? 1 : 0);
+};
+
+$('blk').onclick = () => {
+  if (!gate($('blk'))) return;
+  state.blk = !state.blk;
+  mark($('blk'), state.blk);
+  sys('blackout', state.blk ? 1 : 0);
+  toast(state.blk ? 'Layar target dihitamkan' : 'Layar target normal', 'info');
+};
+
+$('rst').onclick = async () => {
+  if (!gate($('rst'))) return;
+  const wasBlack = state.blk;
+  if (!wasBlack) { state.blk = true; mark($('blk'), true); sys('blackout', 1); await wait(400); }
+  sys('restart', 1);
+  line('restart palsu dimulai');
+  await wait(7000);
+  sys('restart', 0);
+  if (!wasBlack) { await wait(600); state.blk = false; mark($('blk'), false); sys('blackout', 0); }
+  line('restart palsu selesai');
+};
+
+$('cam').onclick = () => {
+  if (!gate($('cam'))) return;
+  state.cam = !state.cam;
+  mark($('cam'), state.cam);
+  sys('cam', state.cam ? 1 : 0);
+  $('camNote').textContent = state.cam ? 'menyambung…' : 'nonaktif';
+  if (!state.cam) $('camImg').removeAttribute('src');
+};
+
+window.dl.on('cam', d => { $('camImg').src = d; $('camNote').textContent = 'aktif'; });
+window.dl.on('cam:ok', () => { $('camNote').textContent = 'aktif'; });
+window.dl.on('cam:err', v => { $('camNote').textContent = v; toast('Kamera: ' + v); });
+
+const panes = { cam: 'paneCam', fil: 'paneFil', set: 'paneSet' };
+for (const k of Object.keys(panes)) {
+  $(k).onclick = () => {
+    const open = $('side').classList.toggle('open', true);
+    for (const [id, pane] of Object.entries(panes)) $(pane).classList.toggle('open', id === k);
+    $(panes[k]).classList.add('open');
+    void open;
   };
 }
 
-let raf = null;
-cvs.addEventListener('mousemove', e => {
-  if (raf) return;
-  raf = requestAnimationFrame(() => { raf = null; const p = pos(e); window.dl.input({ k: 'move', x: p.x, y: p.y }); });
-});
-cvs.addEventListener('mousedown', e => { e.preventDefault(); window.dl.input({ k: 'click', b: ['left', 'middle', 'right'][e.button] }); });
-cvs.addEventListener('contextmenu', e => e.preventDefault());
-cvs.addEventListener('wheel', e => { window.dl.input({ k: 'scroll', d: e.deltaY }); e.preventDefault(); }, { passive: false });
-
-$('bl').onclick = () => window.dl.sys({ a: 'blackout', v: true });
-$('cc').onclick = () => window.dl.input({ k: 'key', c: 'ctrl+alt+delete' });
-$('kb').onclick = () => { capturing = !capturing; $('kb').style.color = capturing ? '#5b9bff' : ''; cvs.focus(); };
-
-const NAMED = new Set(['Enter','Tab','Escape','Backspace','Delete','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown',' ']);
-addEventListener('keydown', e => {
-  if (!capturing) return;
-  e.preventDefault();
-  const m = [e.ctrlKey && 'ctrl', e.shiftKey && 'shift', e.altKey && 'alt', e.metaKey && 'win'].filter(Boolean);
-  const k = e.key === ' ' ? 'space' : NAMED.has(e.key) ? e.key.toLowerCase() : e.key;
-  if (m.length || NAMED.has(e.key)) window.dl.input({ k: 'key', c: [...m, k].join('+') });
-  else { window.dl.input({ k: 'type', v: e.key }); }
-});
-
-/* tabs */
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('#tabs button').forEach(x => x.classList.remove('on'));
-  document.querySelectorAll('.pane').forEach(x => x.classList.remove('on'));
-  b.classList.add('on'); $('p-' + b.dataset.t).classList.add('on');
-});
-
-/* panel */
-const S = m => window.dl.sys(m);
-$('vol').oninput = e => S({ a: 'volume', v: +e.target.value });
-$('bri').oninput = e => S({ a: 'brightness', v: +e.target.value });
-$('mute').onclick = () => S({ a: 'volume', v: 'mute' });
-$('wifi').onclick = () => S({ a: 'wifi', v: !$('wifi').classList.toggle('on') });
-$('bt').onclick = () => S({ a: 'bt', v: !$('bt').classList.toggle('on') });
-$('disp').onclick = () => S({ a: 'power', v: 'display' });
-$('nkgo').onclick = () => { S({ a: 'netkill', v: +$('nk').value }); $('stat').textContent = 'jaringan diputus'; };
-document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => S({ a: 'power', v: b.dataset.p }));
-$('urlgo').onclick = () => S({ a: 'open', v: $('url').value });
-$('autostart').onclick = async () => S({ a: 'autostart', v: !(await window.dl.autostart()) });
-$('stealth').onclick = () => S({ a: 'stealth', v: true });
-$('logpause').onclick = () => S({ a: 'logpause', v: true });
-$('quit').onclick = () => S({ a: 'quit' });
-
-const list = (el, rows, mk) => { el.innerHTML = ''; rows.forEach(r => { const d = document.createElement('div'); d.className = 'item'; d.innerHTML = mk(r); el.append(d); }); };
-$('procs').onclick = () => S({ a: 'procs' });
-$('startup').onclick = () => S({ a: 'startup' });
-$('installed').onclick = () => S({ a: 'installed' });
-
-window.dl.on('sys', m => {
-  if (m.a === 'procs') list($('procList'), m.v.split('\n'), r => { const [n, p, c] = r.split('|'); return `<span>${n}</span><button class="b" data-k="${p}">kill</button>`; }), bindKill();
-  if (m.a === 'startup') list($('startupList'), m.v.split('\n'), r => `<span>${r.split('|')[0]}</span>`);
-  if (m.a === 'installed') list($('installedList'), m.v.split('\n'), r => { const [n, c] = r.split('|'); return `<span>${n}</span><button class="b" data-u="${(c || '').replace(/"/g, '&quot;')}">x</button>`; }), bindUn();
-});
-function bindKill() { document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => S({ a: 'kill', v: b.dataset.k })); }
-function bindUn() { document.querySelectorAll('[data-u]').forEach(b => b.onclick = () => S({ a: 'uninstall', v: b.dataset.u })); }
-
-/* file */
-const drop = $('drop');
-const addFiles = paths => { if (!paths.length) return; $('queue').innerHTML = ''; window.dl.push({ paths, install: $('inst').checked }); };
-drop.onclick = async () => addFiles(await window.dl.pick());
-drop.ondragover = e => { e.preventDefault(); drop.classList.add('hot'); };
-drop.ondragleave = () => drop.classList.remove('hot');
-drop.ondrop = e => { e.preventDefault(); drop.classList.remove('hot'); addFiles([...e.dataTransfer.files].map(f => f.path)); };
-window.dl.on('file:progress', m => {
-  const id = 'q_' + m.name.replace(/\W/g, '');
-  let d = $(id);
-  if (!d) { d = document.createElement('div'); d.id = id; d.className = 'item'; $('queue').append(d); }
-  d.innerHTML = `<span>${m.name}</span><span>${Math.round(m.prog * 100)}%</span>`;
-});
-window.dl.on('file:done', m => { $('ilog').textContent += `\n✔ ${m.name} tersimpan di host`; });
-window.dl.on('install:log', v => { $('ilog').textContent += v; $('ilog').scrollTop = 1e9; });
-window.dl.on('install:done', m => { $('ilog').textContent += `\n${m.ok ? '✔' : '✖'} install ${m.msg}`; });
-
-/* kamera */
-$('camon').onclick = () => S({ a: 'cam', v: true });
-$('camoff').onclick = () => S({ a: 'cam', v: false });
-window.dl.on('cam', d => { $('camv').src = d; });
-window.dl.on('cam:err', m => { $('camv').alt = m; });
-
-/* log */
-$('lgo').onclick = () => S({ a: 'logread', v: $('ldate').value || new Date().toISOString().slice(0, 10) });
-window.dl.on('log', e => {
-  if (e.switch) { if (e.coding) $('logbox').textContent += `\n— ${e.proc}: ${e.title} (ngoding, input tidak dicatat)\n`; return; }
-  $('logbox').textContent += `${new Date(e.ts).toLocaleTimeString()} ${e.proc}${e.url ? ' [' + e.url + ']' : ''}${e.keys ? ' » ' + e.keys : ''}\n`;
-  $('logbox').scrollTop = 1e9;
-});
-window.dl.on('sys', m => {
-  if (m.a !== 'logread') return;
-  try { $('logbox').textContent = JSON.parse(m.v).map(e => `${new Date(e.ts).toLocaleTimeString()} ${e.proc}${e.url ? ' [' + e.url + ']' : ''}${e.keys ? ' » ' + e.keys : ''}`).join('\n'); } catch { $('logbox').textContent = ''; }
-});
-window.dl.on('status', s => { $('stat').textContent = s.state === 'reconnect' ? 'menyambung ulang…' : s.state === 'connected' ? 'terhubung' : s.state; });
-
-setInterval(() => navigator.clipboard.readText().then(t => t && window.dl.clip(t)).catch(() => {}), 1500);
-window.dl.on('clip', t => navigator.clipboard.writeText(t).catch(() => {}));
-
-$('sStart').onclick = () => window.dl.sys({ a: 'session', v: 'start' });
-$('sEnd').onclick = async () => {
-  window.dl.sys({ a: 'session', v: 'welcome' });
-  const killed = await new Promise(r => { window.dl.on('sys', m => { if (m.a === 'cleanslate') r(m.v); }); window.dl.sys({ a: 'cleanslate' }); });
-  setTimeout(async () => {
-    const left = await new Promise(r => { window.dl.on('sys', m => { if (m.a === 'survivors') r(m.v); }); window.dl.sys({ a: 'survivors' }); });
-    window.dl.sys({ a: 'session', v: 'end' });
-    $('ilog').textContent += `\nSelesai. Sisa proses: ${left}`;
-  }, 1600);
+/* ---------- file ---------- */
+$('pick').onclick = async () => {
+  picked = (await window.dl.pick()) || [];
+  $('pickList').textContent = picked.length ? picked.map(p => p.split(/[\\/]/).pop()).join(', ') : 'belum ada file dipilih';
 };
-$('sKill').onclick = () => window.dl.sys({ a: 'cleanslate' });
-$('sBack').onclick = () => window.dl.sys({ a: 'session', v: 'end' });
+$('push').onclick = async () => {
+  if (!picked.length) return toast('Belum ada file dipilih');
+  $('push').disabled = true;
+  const r = await window.dl.push({ paths: picked, install: $('doInstall').checked });
+  $('push').disabled = false;
+  if (r && r.length) { toast(r.length + ' file terkirim', 'ok'); picked = []; $('pickList').textContent = 'belum ada file dipilih'; }
+};
 
-document.querySelectorAll('[data-tw]').forEach(b => b.onclick = () => {
-  const on = !b.classList.toggle('on');
-  b.style.color = on ? '#5b9bff' : '';
-  window.dl.sys({ a: 'tweak', n: b.dataset.tw, v: on });
+/* ---------- panel sistem ---------- */
+document.querySelectorAll('[data-sys]').forEach(b => {
+  b.onclick = () => sys(b.dataset.sys, b.dataset.v);
 });
+
+$('back').onclick = () => { window.dl.stop(); window.dl.panel(); };
+
+line('sesi dibuka');
