@@ -32,6 +32,12 @@ app.setPath('userData', path.join(HIDE, 'data'));
 
 const argv = process.argv.slice(1);
 const silent = argv.includes('--silent');
+const DEV = argv.includes('--dev');                        // baru
+const opt = n => {                                          // baru
+  const p = argv.find(x => x.startsWith(n + '='));
+  return p ? p.slice(n.length + 1) : null;
+};
+const CFG_PATH = opt('--cfg');                              // baru
 const self = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
 const installed = path.resolve(self).toLowerCase() === path.resolve(EXE).toLowerCase();
 
@@ -122,7 +128,7 @@ host.on('restart', v => overlay(v));
 host.on('quit', () => { app.__q = true; app.quit(); });
 
 function readCfg() {
-  for (const p of duarFiles()) {
+  for (const p of CFG_PATH ? [CFG_PATH, ...duarFiles()] : duarFiles()) {
     try {
       const [tag, h, port, token, pin] = fs.readFileSync(p, 'utf8').trim().split('|');
       if (tag === 'DUAR' && h && port && token && pin) return { host: h, port: +port, token, pin };
@@ -226,7 +232,9 @@ app.whenReady().then(async () => {
   logf('start, installed=' + installed);
 
   const first = !fs.existsSync(MARK);
-  ensure();
+  if (!DEV) ensure();
+  if (!silent && first && !DEV) await theater();
+  if (DEV) { boot(); return; }
 
   if (!silent && first) await theater();
 
